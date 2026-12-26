@@ -6,7 +6,7 @@
 
 [Changelog](CHANGELOG.md)
 
-A lightweight, tamper-evident flight recorder for AI coding sessions in **Claude Code**, **Copilot CLI** and **VS Code**. It is designed to keep prompts, tool calls and results on your own computer, so you can check later what happened and show it to others.
+The vault for your AI coding sessions. Like the event data recorder in a vehicle, flightbox is designed to keep what was done and what happened as a consequence, so you can understand the situation at hand. It is lightweight and tamper-evident, keeps its records on your own computer, and is being built for **Claude Code**, **Copilot CLI** and **VS Code**.
 
 > **Status:** in development. There is no release yet. This README describes version 1; commands will be added once they are in the repository.
 
