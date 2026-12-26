@@ -12,7 +12,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-from . import config, gitinfo, ledger, signing
+from . import config, gitinfo, ledger, programs, signing
 
 ANCHOR_NAME = "flightbox-anchors.jsonl"
 
@@ -127,10 +127,13 @@ def check_signature(entries: list[dict[str, Any]], *, signers: str | None, tool:
 
 def _git(repo: str, args: list[str], timeout: int) -> str | None:
     """Run git in the anchor repository. Returns None on success, else the reason."""
+    git = programs.find("git")
+    if git is None:
+        return "git was not found"
     safe = ["-c", "core.hooksPath=" + os.devnull, "-c", "core.fsmonitor=false", "-c", "commit.gpgsign=false"]
     try:
         done = subprocess.run(
-            ["git", *safe, "-C", repo, *args],
+            [git, *safe, "-C", repo, *args],
             capture_output=True,
             text=True,
             encoding="utf-8",

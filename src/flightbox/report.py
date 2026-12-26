@@ -5,9 +5,10 @@ from __future__ import annotations
 import html
 import json
 import re
+from collections import Counter
 from typing import Any
 
-from . import display
+from . import display, ledger, story
 
 
 def _as_dict(val: Any) -> dict[str, Any]:
@@ -19,7 +20,20 @@ def summary_text(rec: dict[str, Any]) -> str:
         return "[PAYLOAD OMITTED - PROOF ONLY]"
     payload = _as_dict(rec.get("payload"))
     parts: list[str] = []
-    for k in ("message", "prompt", "response", "text", "command", "file_path", "reason", "error_type", "branch"):
+    for k in (
+        "message",
+        "prompt",
+        "reasoning",
+        "response",
+        "decision",
+        "decided_by",
+        "text",
+        "command",
+        "file_path",
+        "reason",
+        "error_type",
+        "branch",
+    ):
         v = payload.get(k)
         if isinstance(v, str) and v:
             parts.append(f"{k}={v[:160]}")
@@ -34,6 +48,18 @@ def summary_text(rec: dict[str, Any]) -> str:
     if payload.get("omitted_by_preset"):
         parts.append("[minimal-preset]")
     return "; ".join(parts) or "-"
+
+
+def _stories(events: list[dict[str, Any]]) -> list[tuple[str, list[story.Line]]]:
+    flights: dict[str, list[dict[str, Any]]] = {}
+    for rec in events:
+        if rec.get("flight_id") != "system":
+            flights.setdefault(str(rec.get("flight_id")), []).append(rec)
+    return [(fid, story.tell(found)) for fid, found in flights.items()]
+
+
+def _gap_rows(events: list[dict[str, Any]]) -> list[tuple[str, int]]:
+    return Counter(story.gap_text(g) for rec in events for g in ledger.gaps_of(rec)).most_common()
 
 
 def _collect_sections(events: list[dict[str, Any]]) -> dict[str, Any]:
@@ -207,6 +233,15 @@ def render_markdown(
             )
         lines.append("")
 
+    lines += ["## What Happened", ""]
+    for fid, found in _stories(events):
+        lines += [f"### Flight {_md_code(fid)}", ""]
+        lines += [f"{'  ' * n.depth}- `#{n.seq}` {_md_cell(display.cell(n.text, 600))}" for n in found]
+        lines.append("")
+    lines += ["## Gaps", ""]
+    lines += [f"- {count} x {_md_cell(text)}" for text, count in _gap_rows(events)] or ["_None recorded._"]
+    lines.append("")
+
     lines.append("## Chronological Timeline")
     lines.append("")
     if events:
@@ -251,6 +286,9 @@ th,td { padding:6px 8px; border-bottom:1px solid var(--line); text-align:start; 
 th { color:var(--muted); font-weight:600; }
 code,pre { font-family:ui-monospace,monospace; font-size:12px; }
 pre { margin:6px 0 0; padding:8px; background:var(--code); border-radius:6px; white-space:pre-wrap; word-break:break-word; }
+h3 { font-size:13px; margin:12px 0 4px; }
+.line { font-size:13px; word-break:break-word; padding:2px 0; }
+.d1 { margin-inline-start:20px; } .d2 { margin-inline-start:40px; } .d3 { margin-inline-start:60px; } .d4 { margin-inline-start:80px; }
 details summary { cursor:pointer; color:var(--muted); font-size:12px; }
 """
 
@@ -318,6 +356,18 @@ def render_html(
         )
     timeline_html = "".join(timeline_rows) or "<tr><td colspan='7'>No events in scope.</td></tr>"
 
+    story_html = "".join(
+        f"<h3><code>{_esc(fid)}</code></h3>"
+        + "".join(
+            f'<div class="line d{min(n.depth, 4)}"><code>#{n.seq}</code> {_esc(display.cell(n.text, 600))}</div>'
+            for n in found
+        )
+        for fid, found in _stories(events)
+    )
+    gaps_html = (
+        "".join(f"<li>{count} x {_esc(text)}</li>" for text, count in _gap_rows(events)) or "<li>None recorded.</li>"
+    )
+
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -340,6 +390,14 @@ def render_html(
       <thead><tr><th>Flight</th><th>Client</th><th>Repo</th><th>Branch</th><th>User</th><th>Started</th><th>Ended</th><th>Events</th><th>Errors</th></tr></thead>
       <tbody>{flight_rows}</tbody>
     </table>
+  </section>
+  <section class="card">
+    <h2>What Happened</h2>
+    {story_html}
+  </section>
+  <section class="card">
+    <h2>Gaps</h2>
+    <ul>{gaps_html}</ul>
   </section>
   <section class="card">
     <h2>Chronological Event Timeline</h2>

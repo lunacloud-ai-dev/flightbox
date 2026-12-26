@@ -43,6 +43,16 @@ _MINIMAL_ALLOWED_KEYS = frozenset(
         "event",
         "client",
         "error_type",
+        "decision",
+        "decided_by",
+        "permission",
+        "duration_ms",
+        "reasoning_form",
+        "host_label",
+        "coverage",
+        "from_mode",
+        "to_mode",
+        "source",
         "latency_ms",
         "input_tokens",
         "output_tokens",
@@ -203,14 +213,16 @@ def prepare_payload(payload: dict[str, Any], *, max_bytes: int, salt: bytes) -> 
     kept = payload if max_bytes else {k: v for k, v in payload.items() if k in _MINIMAL_ALLOWED_KEYS}
     scrubber = _Scrubber()
     out: dict[str, Any] = {}
-    truncated = False
+    cut_fields = []
     for key, val in kept.items():
+        scrubber.truncated = False
         out[key], cut = _bound(scrubber.value(val, key), max_bytes or 1024)
-        truncated = truncated or cut
-    truncated = truncated or scrubber.truncated
+        if cut or scrubber.truncated:
+            cut_fields.append(key)
+    truncated = bool(cut_fields)
     out["raw_hmac"] = raw_hmac
     if truncated:
-        out["truncated"] = True
+        out["truncated_fields"] = cut_fields
     if not max_bytes:
         out["omitted_by_preset"] = True
     return out, scrubber.redactions, truncated

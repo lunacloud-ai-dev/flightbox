@@ -8,13 +8,12 @@ from __future__ import annotations
 
 import os
 import re
-import shutil
 import subprocess
 import tempfile
 from pathlib import Path
 from typing import Any
 
-from . import config
+from . import config, programs
 
 NAMESPACE = "flightbox"
 _SIGNATURE_RE = re.compile(r"-----BEGIN SSH SIGNATURE-----\n[A-Za-z0-9+/=\n]+-----END SSH SIGNATURE-----\n?")
@@ -161,4 +160,4 @@ def verify(data: bytes, signature: str, signers: str, tool: str) -> tuple[bool, 
 def find_tool(cfg: dict[str, Any]) -> str | None:
     """`ssh-keygen` for checking signatures: the configured one, else the one on PATH."""
     saved = (cfg.get("signing") or {}).get("ssh_keygen")
-    return saved if saved and os.path.isfile(saved) else shutil.which("ssh-keygen")
+    return saved if saved and os.path.isfile(saved) else programs.find("ssh-keygen")

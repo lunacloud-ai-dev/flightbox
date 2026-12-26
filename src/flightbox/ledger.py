@@ -58,6 +58,12 @@ CREATE TABLE IF NOT EXISTS events (
 CREATE INDEX IF NOT EXISTS ix_events_flight ON events(flight_id, seq);
 CREATE INDEX IF NOT EXISTS ix_events_ts ON events(ts);
 CREATE INDEX IF NOT EXISTS ix_events_kind ON events(kind);
+CREATE TABLE IF NOT EXISTS gaps (
+  seq           INTEGER NOT NULL,
+  flight_id     TEXT NOT NULL,
+  what          TEXT NOT NULL,
+  cause         TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS file_touches (
   id            INTEGER PRIMARY KEY AUTOINCREMENT,
   seq           INTEGER NOT NULL,
@@ -363,7 +369,7 @@ def _as_dict(val: Any) -> dict[str, Any]:
 
 # What `search` looks through. The full text stays in the segments; the index must not double the disk use.
 _SEARCH_KEYS = (
-    "prompt", "response", "final_response", "message", "reason", "file_path", "tool_input", "tool_output",
+    "prompt", "response", "reasoning", "feedback", "decision", "decided_by", "final_response", "message", "reason", "file_path", "tool_input", "tool_output",
     "error_type", "branch",
 )  # fmt: skip
 _SEARCH_CHARS = 2000
@@ -389,6 +395,16 @@ def _summarize_record(rec: dict[str, Any]) -> tuple[str | None, str | None, str,
     summary = " | ".join(p[:200] for p in parts[1:3])[:240] if len(parts) > 1 else kind
     search_text = " ".join(parts)
     return tool_s, status_s, summary, search_text
+
+
+def gaps_of(rec: dict[str, Any]) -> list[dict[str, str]]:
+    """What this event says is missing. It is part of `meta`, so the hash chain covers it."""
+    found = _as_dict(rec.get("meta")).get("gaps")
+    return [
+        {"what": str(g.get("what")), "cause": str(g.get("cause"))}
+        for g in (found if isinstance(found, list) else [])
+        if isinstance(g, dict)
+    ]
 
 
 def _index_record(conn: sqlite3.Connection, seg_name: str, rec: dict[str, Any], pinned_flights: set[str]) -> None:
@@ -432,6 +448,8 @@ def _index_record(conn: sqlite3.Connection, seg_name: str, rec: dict[str, Any], 
             str(rec["chain_hash"]),
         ),
     )
+
+    conn.executemany("INSERT INTO gaps VALUES (?,?,?,?)", [(seq, fid, g["what"], g["cause"]) for g in gaps_of(rec)])
 
     is_tool = 1 if kind in {"tool_pre", "tool_post", "tool_error"} else 0
     is_err = 1 if (kind in {"tool_error", "turn_error", "error", "recorder_gap"} or status == "error") else 0
@@ -767,7 +785,11 @@ def append_event(
                 client="flightbox",
                 kind="recorder_gap",
                 actor="system",
-                meta={"username": config.username(), "hostname": config.hostname()},
+                meta={
+                    "username": config.username(),
+                    "hostname": config.hostname(),
+                    "gaps": [{"what": "an event", "cause": "recorder_failed"}],
+                },
                 payload=torn,
             )
             _best_effort_index(active.name, gap, pinned_flights)
@@ -1211,6 +1233,20 @@ def query_files(
         return [dict(zip(cols, r, strict=True)) for r in rows]
     finally:
         conn.close()
+
+
+def gap_counts(flight_id: str | None = None) -> list[dict[str, Any]]:
+    """How often each kind of gap was recorded, the most frequent first."""
+    conn = _ensure_index_conn()
+    try:
+        rows = conn.execute(
+            "SELECT what, cause, COUNT(*) FROM gaps WHERE ? IS NULL OR flight_id = ? "
+            "GROUP BY what, cause ORDER BY COUNT(*) DESC, what",
+            (flight_id, flight_id),
+        ).fetchall()
+    finally:
+        conn.close()
+    return [{"what": what, "cause": cause, "count": int(count)} for what, cause, count in rows]
 
 
 def stats_summary() -> dict[str, int]:

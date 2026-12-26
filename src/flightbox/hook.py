@@ -9,12 +9,20 @@ from __future__ import annotations
 
 import json
 import sys
+import uuid
+from collections.abc import Iterable
 from typing import Any
 
-from . import anchor, config, filelock, gitinfo, hosts, ledger, redact, transcripts
+from . import anchor, calls, config, filelock, gitinfo, hosts, install, ledger, redact, transcripts
 
 MAX_STDIN_BYTES = 32 * 1024 * 1024
 _MAX_PENDING = 200
+# calls: open tool calls. prompts: the current prompt of a session. covered: when it was first recorded.
+_STATE_TABLES = ("transcripts", "session_transcripts", "before_hashes", "calls", "prompts", "covered")
+# Kinds whose text the preset `minimal` leaves out.
+_TEXT_KINDS = frozenset(
+    {"user_prompt", "assistant_turn", "tool_pre", "tool_post", "tool_error", "permission_request", "user_answer"}
+)
 _FAIL_CLOSED = "flightbox could not record this action and fail-closed is on. Run `flightbox doctor`."
 
 
@@ -28,15 +36,14 @@ def _load_state() -> dict[str, Any]:
         parsed = {}
     parsed = parsed if isinstance(parsed, dict) else {}
     state: dict[str, Any] = {
-        name: dict(parsed[name]) if isinstance(parsed.get(name), dict) else {}
-        for name in ("transcripts", "session_transcripts", "before_hashes")
+        name: dict(parsed[name]) if isinstance(parsed.get(name), dict) else {} for name in _STATE_TABLES
     }
     state["gap"] = parsed["gap"] if isinstance(parsed.get("gap"), dict) else None
     return state
 
 
 def _save_state(state: dict[str, Any]) -> None:
-    for name in ("transcripts", "session_transcripts", "before_hashes"):
+    for name in _STATE_TABLES:
         for key in list(state[name])[:-_MAX_PENDING]:
             del state[name][key]
     # Not sorted: dictionaries keep the oldest entries first, and those are dropped above.
@@ -75,6 +82,7 @@ def _flush_gap(cfg: dict[str, Any]) -> None:
             "gap_count": gap.get("count"),
             "detail": gap.get("detail"),
         },
+        meta={"gaps": [{"what": "events", "cause": "recorder_failed"}]},
         cfg=cfg,
     )
     with _locked_state():
@@ -87,30 +95,61 @@ def _flush_gap(cfg: dict[str, Any]) -> None:
 
 
 class _Recorder:
-    """Writes the records of one hook event with the same metadata and redaction."""
+    """Writes the records of one hook event with the same metadata, links and redaction."""
 
     def __init__(self, event: hosts.Event, cfg: dict[str, Any]) -> None:
         self.event = event
         self.cfg = cfg
         git = gitinfo.read_git_meta(event.cwd)
-        self.meta = {
+        self.meta: dict[str, Any] = {
             "repo": redact.clean_label(git["repo"]),
             "branch": redact.clean_label(git["branch"]),
             "hook_event": event.name,
         }
+        if event.permission_mode:
+            self.meta["permission_mode"] = redact.clean_label(event.permission_mode, 40)
+        if event.subagent_id:
+            self.meta["agent_id"] = redact.clean_label(event.subagent_id, 100)
+        self.links: dict[str, str] = {}
 
-    def write(self, kind: str, actor: str, payload: dict[str, Any], **meta: Any) -> None:
+    def set_prompt(self, state: dict[str, Any]) -> None:
+        """Tie what follows to a prompt: the host's own id, else the latest prompt of this session."""
+        known = state["prompts"].get(self.event.flight_id)
+        prompt = redact.clean_label(self.event.prompt_id, 100) or known
+        if self.event.kind == "user_prompt" and not self.event.prompt_id:
+            prompt = f"fb-{uuid.uuid4().hex[:16]}"
+        if prompt:
+            self.meta["prompt_id"] = prompt
+            own = self.event.prompt_id or self.event.kind == "user_prompt"
+            self.links["prompt"] = "recorded" if own else "inferred"
+            state["prompts"].pop(self.event.flight_id, None)
+            state["prompts"][self.event.flight_id] = prompt
+
+    def write(
+        self,
+        kind: str,
+        actor: str,
+        payload: dict[str, Any],
+        *,
+        gaps: Iterable[tuple[str, str]] = (),
+        links: dict[str, str] | None = None,
+        **meta: Any,
+    ) -> None:
+        limit = config.max_field_bytes(self.cfg)
         stored, redactions, truncated = redact.prepare_payload(
-            {k: v for k, v in payload.items() if v is not None},
-            max_bytes=config.max_field_bytes(self.cfg),
-            salt=config.get_salt(),
+            {k: v for k, v in payload.items() if v is not None}, max_bytes=limit, salt=config.get_salt()
         )
+        missing = [{"what": what, "cause": cause} for what, cause in gaps]
+        missing += [{"what": f"rest of {name}", "cause": "cut_at_limit"} for name in stored.get("truncated_fields", [])]
+        if not limit and kind in _TEXT_KINDS:
+            missing.append({"what": "text", "cause": "left_out_by_setting"})
+        extra = {**self.meta, **meta, "links": {**self.links, **(links or {})}, "gaps": missing}
         ledger.append_event(
             flight_id=self.event.flight_id,
             client=self.event.client,
             kind=kind,
             actor=actor,
-            meta={**self.meta, **meta, "redactions": redactions, "truncated": truncated},
+            meta={**{k: v for k, v in extra.items() if v}, "redactions": redactions, "truncated": truncated},
             payload=stored,
             cfg=self.cfg,
         )
@@ -120,32 +159,106 @@ class _Recorder:
             self.write("git_checkpoint", "system", {**gitinfo.git_checkpoint(self.event.cwd), "stage": stage})
 
     def replies(self, path: str, parser: transcripts.Parser) -> None:
-        """Record what the assistant wrote since the last look at this transcript."""
+        """Record what the transcript holds since the last look: replies, reasoning, tokens, decisions."""
         with _locked_state():
             state = _load_state()
             seen = state["transcripts"].pop(path, None) or {}
             entries, offset = transcripts.read_new(path, int(seen.get("offset") or 0))
             found = transcripts.replies(entries, parser, self.cfg.get("enabled_at"))
-            last_key = found[-1].key if found else seen.get("last_key")
+            turns = [r for r in found if r.kind == "assistant_turn"]
+            last_key = turns[-1].key if turns else seen.get("last_key")
             state["transcripts"][path] = {"offset": offset, "last_key": last_key}
+            linked = {
+                id(r): calls.refused(state["calls"], self.event.flight_id, r.call_ids)
+                for r in found
+                if r.kind == "permission_decision" and r.facts["decision"] in ("denied", "cancelled")
+            }
             _save_state(state)
-        for index, reply in enumerate(found):
-            # The rest of a message whose first part was recorded already: its tokens were counted then.
-            continued = index == 0 and bool(reply.key) and reply.key == seen.get("last_key")
+        for reply in found:
+            when = {"host_time": redact.clean_label(reply.ts, 40)}
+            if reply.kind in ("permission_decision", "permission_mode"):
+                call, link = linked.get(id(reply), (next(iter(reply.call_ids), None), "recorded"))
+                self.write(
+                    reply.kind,
+                    "user" if reply.facts.get("decided_by") == "user" else "system",
+                    reply.facts,
+                    links={"call": link} if call else {},
+                    call_id=redact.clean_label(call, 100),
+                    gaps=[
+                        (k, "not_reported") for k in ("decision", "decided_by") if reply.facts.get(k) == "not reported"
+                    ],
+                    **when,
+                )
+            else:
+                # The rest of a message whose first part was recorded already: its tokens were counted then.
+                self.reply(
+                    reply, continued=reply is found[0] and bool(reply.key) and reply.key == seen.get("last_key"), **when
+                )
+
+    def reply(self, reply: transcripts.Reply, *, continued: bool, **meta: Any) -> None:
+        gaps = []
+        if reply.kind == "assistant_turn" and not continued:
+            if reply.reasoning_withheld:
+                gaps.append(("reasoning", "withheld_by_host"))
+            elif not reply.reasoning:
+                gaps.append(("reasoning", "none_reported"))
+            if not reply.tokens:
+                gaps.append(("tokens", "not_reported"))
+        self.write(
+            reply.kind,
+            "assistant",
+            {
+                "reasoning": "\n".join(reply.reasoning) or None,
+                "reasoning_form": reply.reasoning_form,
+                "response": "\n".join(reply.texts) or None,
+                "model": reply.model,
+                "stop_reason": reply.stop_reason,
+                "tool_uses": reply.tools or None,
+                "message_id": reply.key or None,
+                "continued": True if continued else None,
+                "subagent_id": self.event.subagent_id,
+                **({} if continued else reply.tokens),
+            },
+            gaps=gaps,
+            calls=[redact.clean_label(c, 100) for c in reply.call_ids[:100]],
+            **meta,
+        )
+
+    def unfinished_calls(self, *, everything: bool) -> None:
+        """A call without a result must not look like a call that did nothing."""
+        with _locked_state():
+            state = _load_state()
+            found = calls.unfinished(state["calls"], self.event.flight_id, everything=everything)
+            if found:
+                _save_state(state)
+        for key, call in found:
             self.write(
-                reply.kind,
-                "assistant",
-                {
-                    "response": "\n".join(reply.texts) or None,
-                    "model": reply.model,
-                    "stop_reason": reply.stop_reason,
-                    "tool_uses": reply.tools or None,
-                    "message_id": reply.key or None,
-                    "continued": True if continued else None,
-                    "subagent_id": self.event.subagent_id,
-                    **({} if continued else reply.tokens),
-                },
+                "tool_unfinished",
+                "system",
+                {"tool_name": call["tool"], "status": "unknown"},
+                gaps=[
+                    ("tool result", "not_reported"),
+                    *([("permission decision", "not_reported")] if call["asked"] else []),
+                ],
+                call_id=redact.clean_label(key, 100),
+                links={"call": "recorded"},
             )
+
+    def coverage(self) -> None:
+        """Once per session: what this host lets us record, and whether we saw it from the start."""
+        since = str(self.cfg.get("enabled_at"))
+        with _locked_state():
+            state = _load_state()
+            if state["covered"].get(self.event.flight_id) == since:
+                return
+            state["covered"][self.event.flight_id] = since
+            _save_state(state)
+        missing_hooks = install.missing_newer_events() if self.event.client == "claude-code" else []
+        table, absent = hosts.coverage(self.event.client, missing_hooks)
+        gaps = [(what, "not_provided") for what in absent]
+        if self.event.kind != "session_start" or self.event.payload.get("source") in ("resume", "compact"):
+            gaps.append(("earlier events of this session", "recording_off"))
+        self.write("coverage", "system", {"coverage": table}, gaps=gaps)
 
     def skip_existing(self, path: str) -> None:
         """A session that starts or resumes: leave out what was written while it was not recorded."""
@@ -169,14 +282,19 @@ def _remember_transcript(event: hosts.Event) -> None:
         if event.transcript and event.transcript != known:
             state["session_transcripts"][event.flight_id] = event.transcript
             _save_state(state)
-        elif not event.transcript and isinstance(known, str) and event.kind == "session_end":
+        elif not event.transcript and isinstance(known, str) and event.kind in ("session_end", "user_prompt"):
             root = hosts.claude_root() if event.client == "claude-code" else hosts.copilot_root()
             event.transcript = transcripts.allowed_path(known, root)
 
 
 def _tool_payload(event: hosts.Event) -> dict[str, Any]:
     path = event.file_path
-    payload: dict[str, Any] = {"tool_name": event.tool_name, "tool_input": event.tool_input, "file_path": path}
+    payload: dict[str, Any] = {
+        "tool_name": event.tool_name,
+        "tool_input": event.tool_input,
+        "file_path": path,
+        "duration_ms": event.duration_ms,
+    }
     if event.tool_use_id:
         payload["tool_use_id"] = event.tool_use_id
     if event.kind != "tool_pre":
@@ -207,25 +325,112 @@ def _tool_payload(event: hosts.Event) -> dict[str, Any]:
     return payload
 
 
+def _record_call(rec: _Recorder) -> None:
+    """A tool call, its permission request, its result or its refusal."""
+    event = rec.event
+    kind = event.kind
+    gaps: list[tuple[str, str]] = []
+    call: dict[str, Any] | None = None
+    key: str | None
+    with _locked_state():
+        state = _load_state()
+        if kind == "tool_pre":
+            key, link = calls.start(state["calls"], event)
+        elif kind == "permission_request":
+            key, link = calls.ask(state["calls"], event)
+        else:
+            key, link, call = calls.finish(state["calls"], event)
+            if call is None:
+                gaps.append(("start of this tool call", "not_reported"))
+        _save_state(state)
+
+    if kind == "permission_request":
+        # Only observed: flightbox never answers a permission request.
+        payload: dict[str, Any] = {
+            "tool_name": event.tool_name,
+            "tool_input": event.tool_input,
+            "file_path": event.file_path,
+            "suggestions": event.payload.get("permission_suggestions"),
+        }
+    elif kind == "permission_decision":
+        payload = {
+            "tool_name": event.tool_name,
+            "tool_input": event.tool_input,
+            "decision": "denied",
+            "decided_by": "auto mode",
+            "reason": event.reason,
+            "source": "hook",
+        }
+    else:
+        payload = _tool_payload(event)
+        if call and call["asked"]:
+            payload["permission"] = {
+                "outcome": "let through",
+                "basis": "inferred: the tool ran after the request",
+                "decided_by": "not reported",
+            }
+            gaps.append(("who allowed this tool call", "not_reported"))
+    actor = {"tool_pre": "assistant", "permission_request": "assistant", "permission_decision": "system"}.get(
+        kind, "tool"
+    )
+    rec.write(
+        kind,
+        actor,
+        payload,
+        gaps=gaps,
+        links={"call": link} if key else {},
+        call_id=redact.clean_label(key, 100),
+        tool_name=redact.clean_label(event.tool_name),
+    )
+
+
 def record(event: hosts.Event, parser: transcripts.Parser, cfg: dict[str, Any]) -> None:
     """Write everything one hook event tells us."""
     _flush_gap(cfg)
     rec = _Recorder(event, cfg)
     kind = event.kind
-    if event.transcript and kind != "subagent_stop" or kind == "session_end":
+    if (event.transcript and kind != "subagent_stop") or kind in ("session_end", "user_prompt"):
         _remember_transcript(event)
 
     if kind == "session_start":
         if event.transcript and event.payload.get("source") != "compact":  # compaction: same session goes on
             rec.skip_existing(event.transcript)
         rec.write(kind, "system", {"cwd": event.cwd, "source": event.payload.get("source")})
+        rec.coverage()
         rec.checkpoint(kind)
-    elif kind == "user_prompt":
+        return
+    rec.coverage()
+
+    if kind == "user_prompt":
+        # What an interrupted turn left behind belongs to the prompt before this one.
+        with _locked_state():
+            before = _load_state()["prompts"].get(event.flight_id)
+        if before and before != event.prompt_id:
+            rec.meta["prompt_id"], rec.links["prompt"] = before, "inferred"
+            if event.transcript:
+                rec.replies(event.transcript, parser)
+            rec.unfinished_calls(everything=False)
+    with _locked_state():
+        state = _load_state()
+        rec.set_prompt(state)
+        _save_state(state)
+
+    if kind == "user_prompt":
         rec.write(kind, "user", {"prompt": event.prompt})
-    elif kind in ("tool_pre", "tool_post", "tool_error"):
-        payload = _tool_payload(event)
-        actor = "assistant" if kind == "tool_pre" else "tool"
-        rec.write(kind, actor, payload, tool_name=redact.clean_label(event.tool_name))
+    elif kind in ("tool_pre", "tool_post", "tool_error", "permission_request", "permission_decision"):
+        _record_call(rec)
+    elif kind == "user_answer":
+        rec.write(
+            kind,
+            "user",
+            {
+                "server": event.payload.get("mcp_server_name"),
+                "decision": event.payload.get("action"),
+                "answer": event.payload.get("content"),
+            },
+        )
+    elif kind == "host_config_changed":
+        rec.write(kind, "system", {"source": event.payload.get("source"), "file_path": event.payload.get("file_path")})
     elif kind in ("subagent_start", "subagent_stop"):
         if kind == "subagent_stop" and event.transcript:
             rec.replies(event.transcript, parser)
@@ -239,14 +444,18 @@ def record(event: hosts.Event, parser: transcripts.Parser, cfg: dict[str, Any]) 
             },
         )
     else:
+        gaps = []
         if event.transcript:
             rec.replies(event.transcript, parser)
+        elif kind == "turn_stop":
+            gaps.append(("replies, reasoning and tokens of this turn", "not_provided"))
+        rec.unfinished_calls(everything=kind == "session_end")
         payload = {"reason": event.reason, "error_type": event.error_type, "final_response": event.final_response}
         if kind == "session_end":
             rec.write(kind, "system", {**payload, "status": "closed"})
             anchor.write_anchor(cfg=cfg)
         else:
-            rec.write(kind, "system", {**payload, "status": "error" if event.failed else "done"})
+            rec.write(kind, "system", {**payload, "status": "error" if event.failed else "done"}, gaps=gaps)
         rec.checkpoint(kind)
 
 

@@ -176,7 +176,7 @@ class FailureTests(HookCase):
         with seg.open("ab") as handle:
             handle.write(b'{"seq":2,"payl')
         self.claude_event("UserPromptSubmit", prompt="after the crash")
-        self.assertEqual([e["kind"] for e in self.events()][-2:], ["recorder_gap", "user_prompt"])
+        self.assertEqual([e["kind"] for e in self.events()][-3:], ["recorder_gap", "coverage", "user_prompt"])
         self.assertTrue(list(self.home.rglob("torn-*.bin")))
         self.ok("verify")
 

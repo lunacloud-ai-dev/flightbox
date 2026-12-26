@@ -22,7 +22,11 @@ TOKEN_FIELDS = ("input_tokens", "output_tokens", "cache_read_tokens", "cache_wri
 
 @dataclass
 class Reply:
-    """One assistant message, or with `kind` "session_usage" the totals of a whole session."""
+    """One assistant message, or another fact that only the transcript holds: see `kind`.
+
+    Kinds: `assistant_turn`, `session_usage`, `permission_decision`, `permission_mode`. The last two
+    keep their content in `facts`.
+    """
 
     key: str
     ts: str | None
@@ -32,6 +36,11 @@ class Reply:
     tokens: dict[str, int] = field(default_factory=dict)
     stop_reason: str | None = None
     kind: str = "assistant_turn"
+    reasoning: list[str] = field(default_factory=list)
+    reasoning_form: str | None = None
+    reasoning_withheld: bool = False  # the host says there was reasoning but leaves out its text
+    call_ids: list[str] = field(default_factory=list)
+    facts: dict[str, Any] = field(default_factory=dict)
 
 
 Parser = Callable[[dict[str, Any]], list[Reply]]
@@ -55,7 +64,42 @@ def _tokens(source: dict[str, Any], names: dict[str, str]) -> dict[str, int]:
     return out
 
 
+def _claude_refusals(entry: dict[str, Any]) -> list[Reply]:
+    """Tool calls that were refused. No hook reports the user's own "no", so it comes from here.
+
+    `toolUseResult` is written by Claude Code itself, so a tool cannot fake it with its output.
+    """
+    label = _str(entry.get("toolDenialKind"))
+    by_user = entry.get("toolUseResult") == "User rejected tool use"
+    if entry.get("type") != "user" or not (label or by_user):
+        return []
+    found = []
+    content = _dict(entry.get("message")).get("content")
+    for block in content if isinstance(content, list) else []:
+        block = _dict(block)
+        if block.get("type") == "tool_result" and _str(block.get("tool_use_id")):
+            facts = {
+                "decision": "denied",
+                "decided_by": "user" if by_user else "not reported",
+                "host_label": label,
+                "host_message": _str(block.get("content")),
+                "source": "transcript",
+            }
+            found.append(
+                Reply(
+                    key=f"refused:{block['tool_use_id']}",
+                    ts=_str(entry.get("timestamp")),
+                    kind="permission_decision",
+                    call_ids=[block["tool_use_id"]],
+                    facts=facts,
+                )
+            )
+    return found
+
+
 def parse_claude(entry: dict[str, Any]) -> list[Reply]:
+    if entry.get("type") == "user":
+        return _claude_refusals(entry)
     msg = _dict(entry.get("message"))
     if entry.get("type") != "assistant" or not msg or msg.get("model") == "<synthetic>":
         return []
@@ -81,17 +125,74 @@ def parse_claude(entry: dict[str, Any]) -> list[Reply]:
             reply.texts.append(block["text"])
         elif block.get("type") == "tool_use" and _str(block.get("name")):
             reply.tools.append(block["name"])
+            if _str(block.get("id")):
+                reply.call_ids.append(block["id"])
+        elif block.get("type") in ("thinking", "redacted_thinking"):
+            if _str(block.get("thinking")):
+                reply.reasoning.append(block["thinking"])
+                reply.reasoning_form = "summary"  # Claude 4 and later return a summary, not the full text
+            else:
+                reply.reasoning_withheld = True
     return [reply]
+
+
+# `permission.completed` result -> decision. Kinds that are not listed are stored as `host_label` only.
+_COPILOT_DECISIONS = {
+    "approved": "allowed",
+    "approved-for-session": "allowed",
+    "approved-for-location": "allowed",
+    "approved-read-only-for-session": "allowed",
+    "cancelled": "cancelled",
+    "denied-by-rules": "denied",
+    "denied-interactively-by-user": "denied",
+    "denied-no-approval-rule-and-could-not-request-from-user": "denied",
+    "denied-by-content-exclusion-policy": "denied",
+    "denied-by-permission-request-hook": "denied",
+}
+_COPILOT_DECIDERS = {
+    "human_response": "user",
+    "assisted_approval": "Copilot's assisted approval",
+    "host_policy": "policy",
+    "denied-interactively-by-user": "user",
+    "denied-by-rules": "rule",
+    "denied-by-content-exclusion-policy": "policy",
+    "denied-by-permission-request-hook": "hook",
+}
+
+
+def _copilot_decision(data: dict[str, Any], ts: str | None) -> Reply:
+    result = _dict(data.get("result"))
+    label = _str(result.get("kind")) or ""
+    source = _str(data.get("decisionSource")) or ""
+    return Reply(
+        key=f"permission:{data.get('requestId')}",
+        ts=ts,
+        kind="permission_decision",
+        call_ids=[data["toolCallId"]] if _str(data.get("toolCallId")) else [],
+        facts={
+            "decision": _COPILOT_DECISIONS.get(label, "not reported"),
+            "decided_by": _COPILOT_DECIDERS.get(source) or _COPILOT_DECIDERS.get(label) or "not reported",
+            "host_label": label or None,
+            "feedback": _str(result.get("feedback")) or _str(result.get("message")) or _str(result.get("reason")),
+            "rules": result.get("rules"),
+            "source": "transcript",
+        },
+    )
 
 
 def parse_copilot(entry: dict[str, Any]) -> list[Reply]:
     """Copilot CLI: replies carry output tokens; the shutdown event carries totals per model.
+
+    Event names and fields: `session-events.d.ts` in GitHub's `@github/copilot-sdk` 1.0.34.
 
     Copilot counts cached tokens inside `inputTokens`; they are taken out so that all hosts agree.
     """
     data = _dict(entry.get("data"))
     ts = _str(entry.get("timestamp"))
     if entry.get("type") == "assistant.message":
+        reasoning = _str(data.get("reasoningText"))
+        requests = data.get("toolRequests")
+        calls = [_dict(r) for r in requests] if isinstance(requests, list) else []
         return [
             Reply(
                 key=_str(data.get("messageId")) or _str(entry.get("id")) or "",
@@ -99,8 +200,18 @@ def parse_copilot(entry: dict[str, Any]) -> list[Reply]:
                 model=_str(data.get("model")),
                 texts=[data["content"]] if _str(data.get("content")) else [],
                 tokens=_tokens(data, {"output_tokens": "outputTokens"}),
+                tools=[c["name"] for c in calls if _str(c.get("name"))],
+                call_ids=[c["toolCallId"] for c in calls if _str(c.get("toolCallId"))],
+                reasoning=[reasoning] if reasoning else [],
+                reasoning_form="not reported" if reasoning else None,
+                reasoning_withheld=not reasoning and bool(data.get("reasoningOpaque") or data.get("encryptedContent")),
             )
         ]
+    if entry.get("type") == "permission.completed":
+        return [_copilot_decision(data, ts)]
+    if entry.get("type") == "session.permissions_changed":
+        facts = {"from_mode": _str(data.get("previousMode")), "to_mode": _str(data.get("mode")), "source": "transcript"}
+        return [Reply(key=str(entry.get("id")), ts=ts, kind="permission_mode", facts=facts)]
     if entry.get("type") != "session.shutdown":
         return []
     replies = []
@@ -189,6 +300,10 @@ def replies(entries: list[dict[str, Any]], parser: Parser, since: str | None) ->
             if last is not None and reply.key and last.key == reply.key:
                 last.texts += reply.texts
                 last.tools += reply.tools
+                last.call_ids += reply.call_ids
+                last.reasoning += reply.reasoning
+                last.reasoning_form = reply.reasoning_form or last.reasoning_form
+                last.reasoning_withheld = last.reasoning_withheld or reply.reasoning_withheld
                 last.tokens.update(reply.tokens)
                 last.stop_reason = reply.stop_reason or last.stop_reason
             else:

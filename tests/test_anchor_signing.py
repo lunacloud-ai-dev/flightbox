@@ -102,7 +102,7 @@ class SigningTests(Case):
             with (
                 self.subTest(found),
                 mock.patch("flightbox.cli._ask", return_value="") as ask,
-                mock.patch("flightbox.cli.shutil.which", return_value=found),
+                mock.patch("flightbox.cli.programs.find", return_value=found),
                 mock.patch("sys.stdin", mock.Mock(isatty=lambda: True)),
                 contextlib.redirect_stdout(io.StringIO()) as out,
             ):

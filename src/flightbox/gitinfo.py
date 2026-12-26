@@ -8,7 +8,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-from . import redact
+from . import programs, redact
 
 _SHA_RE = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 _REF_RE = re.compile(r"refs/[^\x00-\x20\x7f~^:?*\[\\]{1,300}")
@@ -104,9 +104,12 @@ def git_env() -> dict[str, str]:
 
 
 def _run_git(repo_root: str, args: list[str]) -> str | None:
+    git = programs.find("git")
+    if git is None:
+        return None
     try:
         proc = subprocess.run(
-            ["git", *_SAFE_GIT, "-C", repo_root, *args],
+            [git, *_SAFE_GIT, "-C", repo_root, *args],
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -114,7 +117,8 @@ def _run_git(repo_root: str, args: list[str]) -> str | None:
             timeout=2,
             check=False,
             stdin=subprocess.DEVNULL,
-            env=git_env(),
+            # A partial clone could otherwise fetch missing objects with a command from its own config.
+            env={**git_env(), "GIT_ALLOW_PROTOCOL": "none", "GIT_NO_LAZY_FETCH": "1"},
         )
     except (OSError, subprocess.SubprocessError):
         return None

@@ -24,6 +24,10 @@ KINDS = {
     "pretooluse": "tool_pre",
     "posttooluse": "tool_post",
     "posttoolusefailure": "tool_error",
+    "permissionrequest": "permission_request",
+    "permissiondenied": "permission_decision",
+    "elicitationresult": "user_answer",
+    "configchange": "host_config_changed",
     "subagentstart": "subagent_start",
     "subagentstop": "subagent_stop",
     "stop": "turn_stop",
@@ -63,6 +67,9 @@ class Event:
     final_response: str | None = None
     subagent_id: str | None = None
     subagent_type: str | None = None
+    prompt_id: str | None = None
+    permission_mode: str | None = None
+    duration_ms: int | None = None
     transcript: str | None = None
 
     @property
@@ -111,6 +118,7 @@ def _event(payload: dict[str, Any], name: str, client: str) -> Event | None:
     if kind is None:
         return None
     error = payload.get("error")
+    duration = payload.get("duration_ms")
     output = _pick(payload, "tool_response", "toolResult", "tool_result")
     if output is None and kind in ("tool_post", "tool_error"):
         output = error
@@ -126,7 +134,7 @@ def _event(payload: dict[str, Any], name: str, client: str) -> Event | None:
         cwd=_text(payload.get("cwd")),
         prompt=_text(payload.get("prompt")) or "",
         tool_name=str(_pick(payload, "tool_name", "toolName") or ""),
-        tool_input=_tool_input(_pick(payload, "tool_input", "toolArgs")),
+        tool_input=_tool_input(_pick(payload, "tool_input", "toolArgs", "toolInput")),
         tool_output=output,
         tool_use_id=str(payload.get("tool_use_id") or ""),
         failed=failed,
@@ -135,6 +143,9 @@ def _event(payload: dict[str, Any], name: str, client: str) -> Event | None:
         final_response=_text(_pick(payload, "last_assistant_message", "response")),
         subagent_id=_text(_pick(payload, "agent_id", "agentId")),
         subagent_type=_text(_pick(payload, "agent_type", "agentType", "agentName")),
+        prompt_id=_text(payload.get("prompt_id")),
+        permission_mode=_text(payload.get("permission_mode")),
+        duration_ms=duration if isinstance(duration, int) and not isinstance(duration, bool) else None,
     )
 
 
@@ -184,6 +195,63 @@ HOSTS: dict[str, Host] = {
     "claude": Host(parse_claude, transcripts.parse_claude),
     "copilot": Host(parse_copilot, transcripts.parse_copilot),
 }
+
+
+_NO = "not provided by the host"
+_FROM_TRANSCRIPT = "from the transcript, if it has them"
+_COVERAGE: dict[str, dict[str, str]] = {
+    "claude-code": {
+        "prompts": "recorded",
+        "tool calls, parameters and results": "recorded",
+        "tool duration": "recorded",
+        "replies": _FROM_TRANSCRIPT,
+        "tokens": _FROM_TRANSCRIPT,
+        "reasoning": "a summary from the transcript; Claude Code often withholds it",
+        "permission mode": "recorded",
+        "permission requests": "recorded",
+        "permission denials": "recorded: auto mode from a hook, the user's own from the transcript",
+        "permission approvals": _NO,
+        "answers to the agent's questions": "recorded, in the result of the question tool",
+    },
+    "copilot": {
+        "prompts": "recorded",
+        "tool calls, parameters and results": "recorded",
+        "tool duration": _NO,
+        "replies": _FROM_TRANSCRIPT,
+        "tokens": _FROM_TRANSCRIPT,
+        "reasoning": _FROM_TRANSCRIPT,
+        "permission mode": "changes, from the transcript, if it has them",
+        "permission requests": "recorded in Copilot CLI; VS Code does not provide them",
+        "permission denials": _FROM_TRANSCRIPT,
+        "permission approvals": _FROM_TRANSCRIPT,
+        "answers to the agent's questions": "recorded, in the result of the question tool",
+    },
+    "vscode-local": {
+        "prompts": "recorded",
+        "tool calls, parameters and results": "recorded",
+        "tool duration": _NO,
+        "replies": _NO,
+        "tokens": _NO,
+        "reasoning": _NO,
+        "permission mode": _NO,
+        "permission requests": _NO,
+        "permission denials": _NO,
+        "permission approvals": _NO,
+        "answers to the agent's questions": "recorded, in the result of the question tool",
+    },
+}
+# What needs a hook that older versions of Claude Code do not have.
+_NEEDS_HOOK = {"permission requests": "PermissionRequest", "permission denials": "PermissionDenied"}
+
+
+def coverage(client: str, missing_hooks: list[str]) -> tuple[dict[str, str], list[str]]:
+    """What can be recorded for this client, and the names of what its host does not provide."""
+    table = dict(_COVERAGE[client])
+    if client == "claude-code":
+        for name, hook in _NEEDS_HOOK.items():
+            if hook in missing_hooks:
+                table[name] = f"incomplete: the {hook} hook is not installed"
+    return table, [name for name, text in table.items() if text == _NO or text.startswith("incomplete")]
 
 
 def deny_response(host: str, kind: str, message: str) -> dict[str, Any] | None:

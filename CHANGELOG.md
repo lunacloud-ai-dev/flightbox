@@ -6,6 +6,11 @@ Versions follow [Semantic Versioning](https://semver.org/). Releases are tagged 
 
 - First version. Records sessions of Claude Code, Copilot CLI and VS Code in a local, hash-chained ledger:
   prompts, replies, tool calls, file hashes before and after, Git state and token counts.
+- Permission requests, denials and their reasons, answers to MCP questions, settings changes, tool duration and the
+  agent's reasoning are recorded where the host provides them. Permission hooks only observe.
+- What is missing is recorded as a gap with its cause, and shown in `status`, `trace`, reports and exports.
+- `trace` follows a session from prompt to reasoning, tool call, permission, result and changed files. Links that are
+  only inferred are marked.
 - Secrets are redacted before anything is stored. Prompts and tool output are capped at 16 KB each.
 - `verify`, external anchors (a file or a Git repository), evidence bundles with a proof-only mode, and
   disclosure of single events.

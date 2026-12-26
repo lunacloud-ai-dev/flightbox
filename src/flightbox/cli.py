@@ -9,7 +9,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import shutil
 import sqlite3
 import sys
 import time
@@ -17,7 +16,22 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from . import __version__, anchor, bundle, config, display, hook, install, launcher, ledger, redact, report, signing
+from . import (
+    __version__,
+    anchor,
+    bundle,
+    config,
+    display,
+    hook,
+    install,
+    launcher,
+    ledger,
+    programs,
+    redact,
+    report,
+    signing,
+    story,
+)
 
 MIN_PYTHON = (3, 10)
 _cell = display.cell
@@ -78,9 +92,8 @@ def _ask(question: str) -> str:
 def _set_up_signing(cfg: dict[str, Any], tool: str | None, key: str | None, *, ask: bool) -> None:
     """Turn signing on, or say why it stays off. Recording works either way."""
     if tool is None and ask:
-        tool = shutil.which("ssh-keygen")
+        tool = programs.find("ssh-keygen")
         if tool:
-            tool = os.path.abspath(tool)
             _say(f"Signing is optional. It would use {tool}.")
         else:
             _say("Warning: ssh-keygen was not found. Signing is optional and needs it (OpenSSH 8.1 or later).")
@@ -114,7 +127,8 @@ def _hosts(args: argparse.Namespace) -> list[str]:
 def _cmd_init(args: argparse.Namespace) -> int:
     if args.dry_run:
         for host in _hosts(args):
-            missing = install.missing_events(host)
+            newer = install.supported_newer_events() if host == "claude" else ()
+            missing = install.missing_events(host, newer)
             what = f"would add {', '.join(missing)}" if missing else "nothing to add"
             _say(f"{install.HOST_LABELS[host]}: {what} ({install.settings_path(host)})")
         return 0
@@ -159,6 +173,7 @@ def _cmd_toggle(args: argparse.Namespace) -> int:
         _say(f"Recording is already {args.cmd}.")
         return 0
     resumed = ledger.ledger_head()[0] > 0
+    gaps = [{"what": "everything since recording was paused", "cause": "recording_off"}] if enable and resumed else []
     cfg["enabled"] = enable
     if enable:
         cfg["enabled_at"] = config.now_iso()
@@ -170,6 +185,7 @@ def _cmd_toggle(args: argparse.Namespace) -> int:
         kind=kind,
         actor="user",
         payload={"enabled": enable, "preset": cfg["preset"]},
+        meta={"gaps": gaps} if gaps else None,
         cfg=cfg,
     )
     for text in anchor.write_anchor(cfg=cfg)[2]:
@@ -206,6 +222,8 @@ def _status() -> dict[str, Any]:
         "anchor": anchor.anchor_config(cfg),
         "anchor_problems": anchor.all_configured_anchors(cfg)[1],
         "signing": {"on": signing.problem(cfg) is None, "reason": signing.problem(cfg)},
+        "gaps": ledger.gap_counts() if stats else [],
+        "newer_hooks_missing": install.missing_newer_events(),
         "recent_errors": config.read_recent_errors(3),
     }
 
@@ -222,10 +240,19 @@ def _cmd_status(args: argparse.Namespace) -> int:
         _say("           Warning: records are hash-chained but not signed.")
     for host, info in s["hooks"].items():
         _say(f"Hooks:     {install.HOST_LABELS[host]}: {info['status']}")
+    if s["hooks"]["claude"]["status"] == "installed" and s["newer_hooks_missing"]:
+        _say(
+            f"           Not used, because your Claude Code is older or was not found: {', '.join(s['newer_hooks_missing'])}"
+        )
+        _say("           Run `init` again after an update of Claude Code.")
     _say(
         f"Records:   {s['events']} events, {s['flights']} flights, {s['pinned_flights']} pinned, last event #{s['head_seq']}"
     )
     _say(f"Data:      {s['data_dir']} ({s['disk_bytes']} bytes)")
+    if s["gaps"]:
+        _say(f"Gaps:      {sum(g['count'] for g in s['gaps'])} recorded, most often:")
+        for g in s["gaps"][:5]:
+            _say(f"           {g['count']} x {_cell(story.gap_text(g))}")
     limits = s["retention"]
     _say(f"Retention: {limits['max_mb'] or 'no'} MB limit, {limits['max_days'] or 'no'} day limit")
     _say(f"Anchors:   {', '.join(f'{k} {v}' for k, v in s['anchor'].items()) or 'none'}")
@@ -348,6 +375,26 @@ def _cmd_timeline(args: argparse.Namespace) -> int:
     for rec in events:
         summary = _cell(report.summary_text(rec), 100)
         _say(f"#{rec['seq']:<5} {_cell(rec['ts'])} {_cell(rec['kind']):<18} {_cell(rec['actor']):<10} {summary}")
+    return 0
+
+
+def _cmd_trace(args: argparse.Namespace) -> int:
+    around = None
+    if args.event:
+        rec = ledger.get_event(args.event)
+        if not rec:
+            raise ValueError(f"no event {args.event!r}")
+        fid, around = str(rec["flight_id"]), int(rec["seq"])
+    else:
+        fid = _flight(args.flight)
+    lines = story.tell(ledger.flight_timeline(fid), around)
+    if args.json:
+        _out_json([{"depth": n.depth, "seq": n.seq, "text": n.text} for n in lines])
+        return 0
+    _say(display.UNTRUSTED_NOTE)
+    for line in lines:
+        mark = ">" if line.seq == around else " "
+        _say(f"{mark}#{line.seq:<5} {'  ' * line.depth}{_cell(line.text, None if args.full else 200)}")
     return 0
 
 
@@ -683,6 +730,10 @@ def build_parser() -> argparse.ArgumentParser:
     c = add("timeline", _cmd_timeline, "list the events of one flight")
     c.add_argument("flight", help="flight ID, unique start of one, or `last`")
     c.add_argument("--kind")
+    c = add("trace", _cmd_trace, "follow a flight from prompt to reasoning, tool calls, permissions, results and files")
+    c.add_argument("flight", nargs="?", default="last", help="flight ID, unique start of one, or `last`")
+    c.add_argument("--event", metavar="N", help="only what belongs to the same prompt as this event")
+    c.add_argument("--full", action="store_true", help="do not shorten long texts")
     c = add("show", _cmd_show, "show one event")
     c.add_argument("event", help="event number, start of an event ID, or `last`")
     c = add("search", _cmd_search, "search the first 2,000 characters of every recorded text")

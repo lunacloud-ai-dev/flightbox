@@ -10,29 +10,41 @@ from __future__ import annotations
 import copy
 import json
 import os
+import re
 import shutil
+import subprocess
 import sys
 import time
 from pathlib import Path
 from typing import Any
 
-from . import config, hosts, launcher
+from . import config, hosts, launcher, programs
 
 CLAUDE_EVENTS = (
     "SessionStart",
     "UserPromptSubmit",
     "PreToolUse",
     "PostToolUse",
-    "PostToolUseFailure",
     "Stop",
-    "StopFailure",
-    "SubagentStart",
     "SubagentStop",
     "SessionEnd",
 )
+# Event -> first version of Claude Code known to have it. An older version that meets an event it does
+# not know ignores the whole settings file, the user's own hooks and rules included, so these are only
+# added when the installed version is known to be new enough.
+CLAUDE_NEWER_EVENTS = {
+    "SubagentStart": (2, 0, 43),
+    "PermissionRequest": (2, 0, 45),
+    "PostToolUseFailure": (2, 0, 77),
+    "ConfigChange": (2, 1, 49),
+    "ElicitationResult": (2, 1, 76),
+    "StopFailure": (2, 1, 78),
+    "PermissionDenied": (2, 1, 89),
+}
 COPILOT_EVENTS = (
     "sessionStart",
     "userPromptSubmitted",
+    "permissionRequest",
     "preToolUse",
     "postToolUse",
     "postToolUseFailure",
@@ -97,10 +109,32 @@ def _hooks_object(data: dict[str, Any], target: str) -> dict[str, Any]:
     return hooks
 
 
-def _wanted(host: str) -> dict[str, dict[str, Any]]:
+def claude_version() -> tuple[int, ...] | None:
+    """Version of the `claude` command, or None if there is none or it does not say."""
+    tool = programs.find("claude")
+    if not tool:
+        return None
+    try:
+        done = subprocess.run(
+            [tool, "--version"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=20,
+            check=False,
+            stdin=subprocess.DEVNULL,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    found = re.match(r"\s*(\d+)\.(\d+)\.(\d+)", done.stdout)
+    return tuple(int(part) for part in found.groups()) if found else None
+
+
+def _wanted(host: str, newer: tuple[str, ...] = ()) -> dict[str, dict[str, Any]]:
     """Event name -> the exact hook entry this installation needs."""
     if host == "claude":
-        return {ev: launcher.claude_hook_entry(_TIMEOUT_S) for ev in CLAUDE_EVENTS}
+        return {ev: launcher.claude_hook_entry(_TIMEOUT_S) for ev in (*CLAUDE_EVENTS, *newer)}
     return {ev: launcher.copilot_hook_entry(ev, _TIMEOUT_S) for ev in COPILOT_EVENTS}
 
 
@@ -114,10 +148,26 @@ def _entries(hooks: Any, event: str) -> list[Any]:
     return found
 
 
-def missing_events(host: str) -> list[str]:
+def missing_events(host: str, newer: tuple[str, ...] = ()) -> list[str]:
     """Events without our current hook; a hook that points to an old folder counts as missing."""
     hooks = (_read_json(settings_path(host)) or {}).get("hooks")
-    return [ev for ev, entry in _wanted(host).items() if entry not in _entries(hooks, ev)]
+    return [ev for ev, entry in _wanted(host, newer).items() if entry not in _entries(hooks, ev)]
+
+
+def missing_newer_events() -> list[str]:
+    """Events of newer Claude Code versions that have no hook, so what they report is not recorded."""
+    try:
+        missing = missing_events("claude", tuple(CLAUDE_NEWER_EVENTS))
+    except ApplyError:
+        return []
+    return [ev for ev in missing if ev in CLAUDE_NEWER_EVENTS]
+
+
+def supported_newer_events() -> tuple[str, ...]:
+    """The newer events that the installed Claude Code accepts, and those that are in use already."""
+    version = claude_version()
+    unused = missing_newer_events()
+    return tuple(ev for ev, first in CLAUDE_NEWER_EVENTS.items() if ev not in unused or (version and version >= first))
 
 
 def _strip(hooks: dict[str, Any], host: str) -> list[str]:
@@ -146,17 +196,18 @@ def _strip(hooks: dict[str, Any], host: str) -> list[str]:
 
 def add_hooks(host: str) -> tuple[list[str], str | None]:
     """Add or update our hooks for `host`. Returns `(events changed, backup path)`."""
-    changed = missing_events(host)
+    newer = supported_newer_events() if host == "claude" else ()
+    changed = missing_events(host, newer)
     if not changed:
         return [], None
     target = settings_path(host)
     data = _read_json(target) or ({} if host == "claude" else {"version": 1})
     hooks = _hooks_object(data, target)
-    for event in _wanted(host):
+    for event in _wanted(host, newer):
         if event in hooks and not isinstance(hooks[event], list):
             raise ApplyError(f"{target}: hooks.{event} is not a list; edit it by hand")
     _strip(hooks, host)
-    for event, entry in _wanted(host).items():
+    for event, entry in _wanted(host, newer).items():
         hooks.setdefault(event, []).append({"hooks": [copy.deepcopy(entry)]} if host == "claude" else entry)
     return changed, _write_json(target, data)
 
