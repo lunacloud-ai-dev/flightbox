@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Install, upgrade or remove flightbox from a clone of its repository.
+"""Install, upgrade or remove flightbox, from an unpacked release or from a clone of its repository.
 
-    python3 scripts/install.py              install, or upgrade after `git pull`
-    python3 scripts/install.py --uninstall  remove the program and its hooks, keep the records
+    python3 install.py              install, or upgrade
+    python3 install.py --uninstall  remove the program and its hooks, keep the records
 
-It copies `src/` to your user data folder, so that moving or deleting the clone does not break the
-hooks, then runs `flightbox init`. It downloads nothing, needs no administrator rights and installs no
+In a clone, the script is `scripts/install.py`. It copies the program to your user data folder, so that
+moving or deleting the folder it came from does not break the hooks, then runs `flightbox init`. It downloads nothing, needs no administrator rights and installs no
 Python packages. Recording stays off until you run `flightbox on`.
 """
 
@@ -21,7 +21,8 @@ import tempfile
 from pathlib import Path
 
 MIN_PYTHON = (3, 10)
-SOURCE = Path(__file__).resolve().parent.parent / "src"
+HERE = Path(__file__).resolve().parent
+SOURCE = HERE / "app" if (HERE / "app").is_dir() else HERE.parent / "src"  # a release, or a clone
 RUNNER = "flightbox_run.py"
 WRAPPER_NOTE = "# Starts flightbox. Written by flightbox's scripts/install.py."
 
@@ -50,11 +51,11 @@ def check_app_dir(app: Path) -> None:
     if app.exists() and not (app / RUNNER).is_file():
         raise InstallError(f"{app} exists but is not a flightbox folder; choose another one with --app-dir")
     if SOURCE.is_relative_to(app.resolve()):
-        raise InstallError("the app folder cannot hold the clone")
+        raise InstallError("the app folder cannot hold the files to install")
 
 
 def copy_app(app: Path) -> None:
-    """Copy `src/` next to the target, then swap folders, so a failed copy leaves the old version."""
+    """Copy the program next to the target, then swap folders, so a failed copy leaves the old version."""
     app.parent.mkdir(parents=True, exist_ok=True)
     staging = Path(tempfile.mkdtemp(prefix=".flightbox-", dir=app.parent))
     try:

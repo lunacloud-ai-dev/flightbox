@@ -190,7 +190,7 @@ class InstallScriptTests(Case):
         other = self.root / "other"
         other.mkdir()
         self.assertIn("not a flightbox folder", self.script("--app-dir", str(other), code=1))
-        self.assertIn("cannot hold the clone", self.script("--app-dir", str(ROOT / "src"), code=1))
+        self.assertIn("cannot hold the files to install", self.script("--app-dir", str(ROOT / "src"), code=1))
         command = self.root / ".local" / "bin" / "flightbox"
         command.parent.mkdir(parents=True)
         command.write_text("mine", encoding="utf-8")

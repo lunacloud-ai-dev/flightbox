@@ -11,14 +11,14 @@
 
 The vault for your AI coding sessions. Like the event data recorder in a vehicle, flightbox keeps what was done and what happened as a consequence, so you can understand the situation at hand. It is lightweight and tamper-evident, keeps its records on your own computer, and works with **Claude Code**, **Copilot CLI** and **VS Code**.
 
-> **Status:** alpha, first version (0.1.0). See [Limits](#limits) for what has been tested.
+> **Status:** alpha, first version (0.1.x). See [Limits](#limits) for what has been tested.
 
 ## Quick start
 
-From a clone of this repository:
+Download `flightbox-<version>.zip` from the [latest release](https://github.com/lunacloud-ai-dev/flightbox/releases/latest) and unpack it. While the repository is private, you need access to it. Then, in the unpacked folder:
 
 ```sh
-python3 scripts/install.py    # copies flightbox, adds the hooks, asks about signing
+python3 install.py            # copies flightbox, adds the hooks, asks about signing
 flightbox on                  # recording is off until now
 flightbox status
 ```
@@ -35,18 +35,22 @@ flightbox verify              # check that nothing was changed
 **Requirements**
 
 - **Python 3.10 or later**, standard library only. On Windows, use `py -3` instead of `python3`.
-- **Git**, to clone the repository and to record its state.
+- **Git**, to record the state of your repositories.
 - **ssh-keygen** from OpenSSH 8.1 or later (optional), for signing. Without it, recording continues and `status` warns that signing is off.
 
-The installer copies `src/` to your user data folder and adds hooks to the hosts' settings. It downloads nothing, uses no `pip` and needs no administrator rights.
+The installer copies the program to your user data folder and adds hooks to the hosts' settings. It downloads nothing, uses no `pip` and needs no administrator rights. You can delete the unpacked folder afterwards.
 
 ```sh
-python3 scripts/install.py                  # install, or upgrade after `git pull`
-python3 scripts/install.py --yes            # ask nothing
-python3 scripts/install.py --host claude    # Claude Code only (copilot: Copilot CLI and VS Code)
-python3 scripts/install.py --uninstall      # remove the program and hooks, keep the records
-python3 scripts/install.py --uninstall --purge    # also delete every record
+python3 install.py                  # install or upgrade
+python3 install.py --yes            # ask nothing
+python3 install.py --host claude    # Claude Code only (copilot: Copilot CLI and VS Code)
+python3 install.py --uninstall      # remove the program and hooks, keep the records
+python3 install.py --uninstall --purge    # also delete every record
 ```
+
+- **Upgrade:** download and unpack the newer zip, then run its `install.py`. Your records and settings stay.
+- **Check the download:** the SHA-256 of the zip is in the release notes. Compare it with `sha256sum` (Linux), `shasum -a 256` (macOS) or `Get-FileHash` (PowerShell).
+- **From a clone:** run `python3 scripts/install.py` with the same options, and again after `git pull` to upgrade. `flightbox --version` then shows `0.0.0+source`.
 
 On Linux and macOS the command goes to `~/.local/bin/flightbox`. On Windows the installer prints a line for your PowerShell profile that adds it.
 
@@ -149,7 +153,7 @@ Details and tests: [private_docs/security.md](private_docs/security.md).
 | Path | What it holds |
 |---|---|
 | `src/`, `tests/` | Code and tests |
-| `scripts/` | `install.py` (install, upgrade, uninstall), `check.sh` (tests and linters) |
+| `scripts/` | `install.py` (install, upgrade, uninstall), `check.sh` (tests and linters), `build_release.py` (release zip) |
 | `docs/` | The project website |
 | `private_docs/` | Decision records and security notes; not on the website |
 
@@ -160,6 +164,14 @@ bash scripts/check.sh     # the same project checks CI runs
 ```
 
 Work on a branch and open a pull request with a Conventional Commits title (`feat:`, `fix:`). It can merge once `validate` is green.
+
+**Releases:** every merge to `main` publishes one, with `flightbox-<version>.zip` as its only attachment.
+
+- `feat:` raises the minor version, `!` or `BREAKING CHANGE:` the major version, and anything else, such as `docs:` or `chore:`, the patch version.
+- `[skip release]` in the merge commit message skips it. The changes then ship with the next release.
+- Merges in quick succession can share one release: GitHub keeps only the newest waiting run.
+- `scripts/build_release.py` lists the files a release may hold. Any other file stops the build.
+- GitHub adds "Source code" links to every release. `.gitattributes` limits those archives to the README and the license.
 
 ## License
 

@@ -2,7 +2,7 @@
 <!--
   flightbox project page, built on the lunacloud site kit.
   It has no GitHub links while the repository is private: visitors could not open them.
-  Commands come from src/flightbox/cli.py and scripts/install.py: change them together.
+  Commands come from src/flightbox/cli.py and scripts/install.py (install.py in the release zip): change them together.
   A Pages site can be public even when the repository is private.
 -->
 <html lang="en">
@@ -107,9 +107,9 @@
 
   <section id="install" tabindex="-1" class="download-section">
     <h2>Install</h2>
-    <p>You need Python 3.10 or later, Git, and access to the flightbox repository, which is private for now. The installer downloads nothing and needs no administrator rights.</p>
+    <p>You need Python 3.10 or later and Git. Download the zip of the latest release from the flightbox repository and unpack it. The repository is private for now, so only people with access can download it. The installer downloads nothing and needs no administrator rights.</p>
     <figure class="code-block copyable">
-          <figcaption id="cap-install" class="code-head"><span>From a clone of the repository</span><span class="code-meta">Windows: use <code>py -3</code> instead of <code>python3</code></span></figcaption>
+          <figcaption id="cap-install" class="code-head"><span>In the unpacked folder</span><span class="code-meta">Windows: use <code>py -3</code> instead of <code>python3</code></span></figcaption>
           <div class="code-body">
             <span class="copy">
               <button type="button" class="copy-button" command="--copy" commandfor="code-install" aria-label="Copy install commands">
@@ -118,13 +118,13 @@
               </button>
               <span class="tip" role="status"></span>
             </span>
-            <pre role="region" aria-labelledby="cap-install" tabindex="0"><code id="code-install">python3 scripts/install.py    # copies flightbox, adds the hooks, asks about signing
+            <pre role="region" aria-labelledby="cap-install" tabindex="0"><code id="code-install">python3 install.py            # copies flightbox, adds the hooks, asks about signing
 flightbox on                  # recording is off until now
 flightbox status</code></pre>
           </div>
         </figure>
     <p>Restart Claude Code, Copilot CLI or VS Code afterwards. On Windows, the installer prints a line for your PowerShell profile that adds the <code>flightbox</code> command.</p>
-    <p class="note">To upgrade, run <code>git pull</code> and the installer again. To remove flightbox, run <code>python3 scripts/install.py --uninstall</code>. Your records stay unless you add <code>--purge</code>.</p>
+    <p class="note">To upgrade, download the newer zip and run its installer. To remove flightbox, run <code>python3 install.py --uninstall</code>. Your records stay unless you add <code>--purge</code>.</p>
   </section>
 
   <section class="band">

@@ -2,3 +2,9 @@
 
 # Shell scripts must keep LF on Windows checkouts.
 *.sh text eol=lf
+
+# GitHub adds "Source code" archives to every release and offers no way to turn them off. This keeps
+# everything but the README and the license out of them. The release zip is built separately.
+* export-ignore
+README.md -export-ignore
+LICENSE -export-ignore
