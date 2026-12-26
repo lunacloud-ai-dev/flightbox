@@ -1,0 +1,10 @@
+{
+  "is_template": true,
+  "codeql": "auto",
+  "codeql_languages": [],
+  "extra_top_level": {},
+  "extra_hosts": {},
+  "redflag_exceptions": [],
+  "managed_exceptions": {},
+  "secret_exceptions": {}
+}
