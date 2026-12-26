@@ -1,9 +1,29 @@
 #!/usr/bin/env bash
-# Project checks: tests, linters, type checks. CI and the Claude Code Stop hook both run this.
-# When the first code lands, replace the last line, marker included: CI then fails until you do.
-# A repo without code, such as prompts only, can leave it as it is.
-#   Python: python -m pip install --require-hashes -r .github/security/requirements-ci.txt
-#           ruff check . && ruff format --check . && mypy && pytest
-#   Java:   ./mvnw -B verify
+# Project checks: linters, type checks, tests. CI and the Claude Code Stop hook both run this.
+# Outside CI, a tool that is not installed is skipped with a note. The exact versions are in
+# .github/security/requirements-ci.txt.
 set -euo pipefail
-exit 0 # TEMPLATE-MARKER: no project checks chosen yet
+cd "$(dirname "$0")/.."
+
+if [ "${CI:-}" = "true" ]; then
+  python3 -m pip install --quiet --disable-pip-version-check --require-hashes -r .github/security/requirements-ci.txt
+fi
+
+check() {
+  if command -v "$1" >/dev/null || [ "${CI:-}" = "true" ]; then
+    "$@"
+  else
+    echo "skipped: $1 is not installed"
+  fi
+}
+
+check ruff check src scripts tests
+check ruff format --check src scripts tests
+check mypy
+PYTHONPATH=src:tests python3 -m unittest discover -s tests </dev/null
+
+# Advisory: they report, a person decides.
+check bandit -r src scripts -ll -q || echo "::warning::bandit reported findings, see above"
+if [ "${CI:-}" = "true" ]; then
+  pip-audit -r .github/security/requirements-ci.txt --no-deps --disable-pip || echo "::warning::pip-audit reported findings"
+fi

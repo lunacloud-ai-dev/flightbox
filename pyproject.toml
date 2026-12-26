@@ -1,0 +1,21 @@
+# Settings for the development tools only. flightbox is installed with scripts/install.py, not pip.
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+src = ["src", "scripts"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "BLE", "SIM", "C4", "PIE", "RUF100"]
+ignore = [
+    "SIM105", # try/except/pass is clearer than contextlib.suppress in the recorder
+    "E501",   # the formatter keeps code short; long strings stay whole
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["SIM117"]
+
+[tool.mypy]
+python_version = "3.10"
+strict = true
+files = ["src", "scripts"]
+mypy_path = "src"
