@@ -23,6 +23,7 @@ CAUSES = {
     "withheld_by_host": "the host says it exists but leaves it out",
     "cut_at_limit": "cut at the size limit",
     "left_out_by_setting": "left out by the preset `minimal`",
+    "skipped_for_safety": "left out, because reading it could start a program from the repository",
     "recording_off": "recording was off",
     "recorder_failed": "recording failed",
 }

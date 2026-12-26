@@ -103,7 +103,8 @@ def git_env() -> dict[str, str]:
     return {**env, "GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C"}
 
 
-def _run_git(repo_root: str, args: list[str]) -> str | None:
+def _run_git(repo_root: str, args: list[str], *, empty_exit: int = 0) -> str | None:
+    """Output of git, or None if it failed. `empty_exit` is the exit code that only means "nothing found"."""
     git = programs.find("git")
     if git is None:
         return None
@@ -122,18 +123,23 @@ def _run_git(repo_root: str, args: list[str]) -> str | None:
         )
     except (OSError, subprocess.SubprocessError):
         return None
-    if proc.returncode != 0:
+    if proc.returncode not in (0, empty_exit):
         return None
     return proc.stdout
 
 
-def _repo_programs(root: str) -> bool:
-    """True if the repository's own config names filter programs that `git status` would start."""
+def _unsafe_config(root: str) -> str | None:
+    """Why `git status` could start a program chosen by this repository, or None if it cannot."""
     found = _run_git(
         root,
         ["config", "--show-scope", "--includes", "--name-only", "--get-regexp", r"^filter\..*\.(clean|process)$"],
+        empty_exit=1,
     )
-    return any(line.split("\t")[0] in ("local", "worktree") for line in (found or "").splitlines())
+    if found is None:
+        return "the repository's git config could not be checked"
+    if any(line.split("\t")[0] in ("local", "worktree") for line in found.splitlines()):
+        return "the repository's git config names filter programs"
+    return None
 
 
 def git_checkpoint(cwd: str | None) -> dict[str, Any]:
@@ -143,8 +149,9 @@ def git_checkpoint(cwd: str | None) -> dict[str, Any]:
     root = meta["repo_root"]
     if not root:
         return snap
-    if _repo_programs(root):
-        snap["skipped"] = "the repository's git config names filter programs"
+    unsafe = _unsafe_config(root)
+    if unsafe:
+        snap["skipped"] = unsafe
         return snap
     status = _run_git(root, ["status", "--porcelain", "-z", "--ignore-submodules=all"])
     if status is not None:
