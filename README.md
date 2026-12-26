@@ -1,58 +1,135 @@
 # flightbox
 
 [![CI](https://github.com/lunacloud-ai-dev/flightbox/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/lunacloud-ai-dev/flightbox/actions/workflows/ci.yml?query=branch%3Amain)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
-[![Planned for Claude Code | Copilot CLI | VS Code](https://img.shields.io/badge/planned%20for-Claude%20Code%20%7C%20Copilot%20CLI%20%7C%20VS%20Code-8A2BE2)](#what-it-will-do)
+[![Works with Claude Code | Copilot CLI | VS Code](https://img.shields.io/badge/works%20with-Claude%20Code%20%7C%20Copilot%20CLI%20%7C%20VS%20Code-8A2BE2)](#what-it-records)
+[![Platforms: Linux | macOS | Windows](https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows-lightgrey)](.github/workflows/)
+[![Dependencies: none](https://img.shields.io/badge/dependencies-none-brightgreen)](pyproject.toml)
 
-[Changelog](CHANGELOG.md)
+[Changelog](CHANGELOG.md) · [Security](private_docs/security.md)
 
-The vault for your AI coding sessions. Like the event data recorder in a vehicle, flightbox is designed to keep what was done and what happened as a consequence, so you can understand the situation at hand. It is lightweight and tamper-evident, keeps its records on your own computer, and is being built for **Claude Code**, **Copilot CLI** and **VS Code**.
+The vault for your AI coding sessions. Like the event data recorder in a vehicle, flightbox keeps what was done and what happened as a consequence, so you can understand the situation at hand. It is lightweight and tamper-evident, keeps its records on your own computer, and works with **Claude Code**, **Copilot CLI** and **VS Code**.
 
-> **Status:** in development. There is no release yet. This README describes version 1; commands will be added once they are in the repository.
+> **Status:** alpha, first version (0.1.0). See [Limits](#limits) for what has been tested.
 
-## What it will do
+## Quick start
 
-- **Tamper-evident record:** every event carries a hash of the one before it, so `verify` finds edits and gaps.
-- **Redaction first:** detected secrets are masked before anything is written to disk.
-- **External anchors:** the chain's fingerprint can be saved to a file or Git repository you keep somewhere else.
-- **Proof-only export:** share proof that the record is intact, without the prompts and outputs in it.
-- **Selective disclosure:** reveal a single event later, and let others check it against the proof.
-- **Optional signing:** sign exports and anchor files with your SSH key.
-- **Token counts:** stored with each event, where the AI tool reports them.
-- **Git checkpoints:** tie a session to the state of the repository it worked on.
+From a clone of this repository:
+
+```sh
+python3 scripts/install.py    # copies flightbox, adds the hooks, asks about signing
+flightbox on                  # recording is off until now
+flightbox status
+```
+
+Restart Claude Code, Copilot CLI or VS Code, work as usual, then:
+
+```sh
+flightbox timeline last       # what happened, event by event
+flightbox verify              # check that nothing was changed
+```
 
 ## Install
 
-Not available yet. Version 1 will install from a clone of this repository with a Python script. Recording stays **off** until you turn it on.
+**Requirements**
 
-Signing is optional and needs `ssh-keygen` from OpenSSH 8.1 or later. Without it, flightbox keeps recording and warns that signing is off.
+- **Python 3.10 or later**, standard library only. On Windows, use `py -3` instead of `python3`.
+- **Git**, to clone the repository and to record its state.
+- **ssh-keygen** from OpenSSH 8.1 or later (optional), for signing. Without it, recording continues and `status` warns that signing is off.
 
-## Defaults
+The installer copies `src/` to your user data folder and adds hooks to the hosts' settings. It downloads nothing, uses no `pip` and needs no administrator rights.
 
-| Item | Default in version 1 |
+```sh
+python3 scripts/install.py                  # install, or upgrade after `git pull`
+python3 scripts/install.py --yes            # ask nothing
+python3 scripts/install.py --host claude    # Claude Code only (copilot: Copilot CLI and VS Code)
+python3 scripts/install.py --uninstall      # remove the program and hooks, keep the records
+python3 scripts/install.py --uninstall --purge    # also delete every record
+```
+
+On Linux and macOS the command goes to `~/.local/bin/flightbox`. On Windows the installer prints a line for your PowerShell profile that adds it.
+
+## Use
+
+A recorded session is called a **flight**. Run `flightbox --help` for every command.
+
+### Look at a session
+
+```sh
+flightbox flights                 # list recorded sessions
+flightbox timeline last           # the newest session, event by event
+flightbox show 42                 # one event in full
+flightbox search "migration"      # search the recorded text
+flightbox files                   # file changes, with SHA-256 before and after
+flightbox mark "Checked the failed deploy" --severity incident
+flightbox report --last --format html -o report.html
+```
+
+### Keep and share evidence
+
+```sh
+flightbox verify                                         # check the chain and the anchors
+flightbox pin last --reason "incident 42"                # keep it when old records are deleted
+flightbox anchor set --file /other/place/anchors.jsonl   # or --git PATH-TO-A-CLONE
+flightbox anchor now
+flightbox bundle --last --mode proof-only -o proof.zip   # leaves out all content
+flightbox verify-bundle proof.zip
+flightbox disclose 42 -o event.json                      # reveal one event later
+flightbox verify-disclosure proof.zip event.json
+```
+
+A bundle on its own only shows that it is consistent. To show who made it or when, compare it with an anchor kept elsewhere (`--anchor-file`) or require a signature you trust (`--allowed-signers` with `--require-signature`).
+
+### Settings and upkeep
+
+```sh
+flightbox off                             # pause recording
+flightbox doctor                          # check hooks, file permissions and errors
+flightbox config                          # show the settings
+flightbox config preset minimal           # store no text
+flightbox config retention --max-mb 500 --max-days 90
+flightbox config signing                  # set up signing
+flightbox config fail-closed on           # block actions that cannot be recorded
+flightbox prune                           # show what would be deleted; --yes deletes
+```
+
+## What it records
+
+| Item | Default |
 |---|---|
 | Recording | Off after install |
-| Prompts | Redacted, up to 16 KB each |
-| Tool output | Redacted, up to 16 KB each |
-| Username | Recorded |
-| Retention | Up to 500 MB or 90 days; pinned sessions are kept |
+| Prompts and tool output | Redacted, up to 16 KB each |
+| Tool calls | Name, parameters and result or error |
+| File changes | SHA-256 before and after, for the agent's edit tools |
+| Git | Branch, commit and changed files at session start and after each turn |
+| Origin | Username, computer name and repository |
+| Tokens | From the Claude Code and Copilot session files |
+| Retention | Up to 500 MB or 90 days; pinned flights are kept |
+
+Copilot CLI and VS Code's Copilot agent send the same data, so both are recorded as `copilot`. VS Code's older Local agent gives no token counts.
 
 ## Security and privacy
 
-- Records stay on your computer. Nothing leaves it unless you export a record or set up an anchor somewhere else.
-- Redaction finds known patterns and can miss some. Review an export before you share it.
+- Records stay on your computer. Only `flightbox anchor push` uses the network, when you type it.
+- Secrets are masked before anything is saved. Redaction finds known patterns and can miss some, so review an export before you share it.
+- The records are not encrypted. Use disk encryption.
+- `proof-only` exports still show times, repository, branch, username and computer name.
 - Recorded prompts, file names and tool output are treated as untrusted data and are never run.
 - Session records can contain personal or confidential data. Check your organization's rules before you record or share.
 
+Details and tests: [private_docs/security.md](private_docs/security.md).
+
 ## Limits
 
+- Copilot CLI and VS Code are tested with sample data, not with the real apps. In Claude Code, only the session start and prompt hooks have run in the real app.
 - Tamper-evident does not mean tamper-proof: flightbox can show that a record was changed, not prevent it.
 - Someone with full access to your computer could rebuild the whole chain. An anchor kept elsewhere is what exposes that.
-- It records only what the AI tool reports through its hooks.
+- It records only what the AI tool reports. By default, a recording error does not stop your work; it is logged and marked as a gap.
 
 ## Roadmap
 
-- **Version 1 (in development):** Claude Code, Copilot CLI and VS Code.
+- **In development:** permissions, the agent's reasoning where the AI tool provides it, links between related events, and gaps shown as gaps.
 - **Next version (planned):** Google Antigravity.
 
 ## Repository layout
@@ -60,9 +137,9 @@ Signing is optional and needs `ssh-keygen` from OpenSSH 8.1 or later. Without it
 | Path | What it holds |
 |---|---|
 | `src/`, `tests/` | Code and tests |
-| `scripts/` | `check.sh`: the project's tests and linters |
+| `scripts/` | `install.py` (install, upgrade, uninstall), `check.sh` (tests and linters) |
 | `docs/` | The project website |
-| `private_docs/` | Plans, decision records, AI files; not on the website |
+| `private_docs/` | Decision records and security notes; not on the website |
 
 ## Development
 
