@@ -15,6 +15,7 @@ _SCRUB_PATTERNS: tuple[re.Pattern[str], ...] = (
     *secrets.PROVIDER_SECRET_PATTERNS,
     secrets.BEARER_TOKEN,
     secrets.SECRET_ASSIGN,
+    *secrets.COMMAND_SECRETS,
     secrets.US_SSN,
 )
 
@@ -84,7 +85,10 @@ def scrub_text(text: str) -> tuple[str, int]:
         if "[REDACTED" in val:
             return val
         count += 1
-        return "[REDACTED]"
+        if "secret" not in match.re.groupindex:
+            return "[REDACTED]"
+        start = match.start("secret") - match.start()
+        return val[:start] + "[REDACTED]" + val[start + len(match["secret"]) :]
 
     out = text
     for pat in _SCRUB_PATTERNS:
@@ -145,8 +149,9 @@ def _canonical_json(obj: Any) -> str:
 
 _SENSITIVE_KEY = re.compile(
     r"(?i)(?:passw(?:or)?d|passphrase|secret|credential|api[_-]?key|access[_-]?key|private[_-]?key"
-    r"|authorization|cookie|(?:^|[_-])(?:token|pwd)$|[a-z](?:Token)$)"
+    r"|authorization|cookie|(?:^|[_-])(?:token|pwd|pass)$|[a-z](?:Token)$)"
 )
+_SECRET_OPTION = re.compile(secrets.SECRET_OPTION_NAME)
 _SCAN_CHARS = 64 * 1024  # longest single string that is scanned
 _SCAN_TOTAL = 512 * 1024  # and per event, so one huge tool result cannot outlast the hook timeout
 _CUT_MARGIN = 1024  # dropped after a cut, so half a secret at the cut is never stored
@@ -180,7 +185,9 @@ class _Scrubber:
         if isinstance(val, str):
             return self.text(val)
         if isinstance(val, list):
-            return [self.value(item, key) for item in val]
+            # In a list of arguments the password is the item after `--password`.
+            named = [False, *(isinstance(item, str) and bool(_SECRET_OPTION.fullmatch(item)) for item in val)]
+            return [self.value(item, "password" if after else key) for item, after in zip(val, named, strict=False)]
         if isinstance(val, dict):
             return {self.text(str(k)): self.value(v, key if secret else str(k)) for k, v in val.items()}
         return val

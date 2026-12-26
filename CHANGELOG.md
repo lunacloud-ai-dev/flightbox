@@ -12,6 +12,8 @@ Versions follow [Semantic Versioning](https://semver.org/). Releases are tagged 
 - `trace` follows a session from prompt to reasoning, tool call, permission, result and changed files. Links that are
   only inferred are marked.
 - Secrets are redacted before anything is stored. Prompts and tool output are capped at 16 KB each.
+- Passwords in commands, such as `--password x`, `mysql -px`, `curl -u name:x` and `DB_PASS=x`, are redacted.
+- The Git checkpoint is skipped, with a gap, if the repository's settings cannot be checked for programs.
 - `verify`, external anchors (a file or a Git repository), evidence bundles with a proof-only mode, and
   disclosure of single events.
 - Optional signatures with OpenSSH's `ssh-keygen`.

@@ -156,7 +156,13 @@ class _Recorder:
 
     def checkpoint(self, stage: str) -> None:
         if self.cfg.get("git_checkpoints", True):
-            self.write("git_checkpoint", "system", {**gitinfo.git_checkpoint(self.event.cwd), "stage": stage})
+            found = gitinfo.git_checkpoint(self.event.cwd)
+            gaps = []
+            if found.get("skipped"):
+                gaps.append(("Git changes", "skipped_for_safety"))
+            elif found["head"] and found["dirty"] is None:
+                gaps.append(("Git changes", "recorder_failed"))
+            self.write("git_checkpoint", "system", {**found, "stage": stage}, gaps=gaps)
 
     def replies(self, path: str, parser: transcripts.Parser) -> None:
         """Record what the transcript holds since the last look: replies, reasoning, tokens, decisions."""

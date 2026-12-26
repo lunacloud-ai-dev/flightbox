@@ -28,10 +28,27 @@ URL_CREDENTIALS = re.compile(r"(?i)\b[a-z][a-z0-9+.\-]{0,31}://[^\s/:@]{1,128}:[
 
 _ASSIGN_KEY = (
     r"(?i)(?<![A-Za-z0-9_])[A-Za-z0-9_-]{0,40}"
-    r"(?:password|passwd|pwd|token|secret|api[_-]?key|access[_-]?key|client[_-]?secret)"
+    r"(?:password|passwd|pwd|token|secret|api[_-]?key|access[_-]?key|client[_-]?secret|(?<=[_-])pass)"
     r"""["']?\s*[=:]\s*"""
 )
 SECRET_ASSIGN = re.compile(_ASSIGN_KEY + r"""(?:"[^"\n]*"?|'[^'\n]*'?|\S+)""")
+
+# Passwords in commands. Only the group `secret` is replaced, so the rest of the command stays readable.
+# The gaps are bounded, which keeps the search fast on long hostile text.
+_VALUE = r"""(?P<secret>"[^"\n]*"?|'[^'\n]*'?|[^\s"'\-][^\s"']*)"""
+SECRET_OPTION_NAME = (
+    r"(?i)(?<![\w-])--?[a-z0-9_-]{0,40}"
+    r"(?:password|passwd|pwd|passphrase|token|secret|api[_-]?key|access[_-]?key|(?<=[_-])pass)"
+)
+COMMAND_SECRETS: tuple[re.Pattern[str], ...] = (
+    re.compile(SECRET_OPTION_NAME + r"[ \t]+" + _VALUE),
+    re.compile(r"\b(?:mysql|mariadb)[a-z_-]{0,20}\b[^\n|;&]{0,300}?\s-p(?P<secret>\S+)"),
+    re.compile(r"\bsshpass[ \t]+-p[ \t]*" + _VALUE),
+    re.compile(
+        r"\bcurl\b[^\n|;&]{0,300}?\s(?:-[A-Za-z]{0,8}[uU]|--user|--proxy-user)[= \t]*"
+        r"""(?P<secret>"[^"\n]*:[^"\n]*"|'[^'\n]*:[^'\n]*'|[^\s:"']+:\S+)"""
+    ),
+)
 
 CREDIT_CARD = re.compile(r"(?<!\d)(?:\d[ -]?){13,18}\d(?!\d)")
 US_SSN = re.compile(r"\b(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4}\b")

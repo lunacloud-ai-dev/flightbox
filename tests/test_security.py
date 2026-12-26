@@ -86,6 +86,25 @@ class HostileRepositoryTests(Case):
                 self.assertFalse((self.root / "pwned").exists())
                 self.assertEqual("skipped" in found, key.startswith("filter."))
 
+    def test_no_checkpoint_when_the_git_config_cannot_be_checked(self) -> None:
+        repo = make_repo(self.root / "repo")
+        run = gitinfo._run_git
+        asked = []
+
+        def fail_config(root: str, args: list[str], **options: int) -> str | None:
+            asked.append(args[0])
+            return None if args[0] == "config" else run(root, args, **options)
+
+        self.turn_on()
+        with mock.patch("flightbox.gitinfo._run_git", fail_config):
+            self.send("claude", {"hook_event_name": "SessionStart", "session_id": "s", "cwd": str(repo)})
+        self.assertEqual(asked, ["config"], "neither status nor diff may run")
+        rec = self.events("git_checkpoint")[0]
+        self.assertIn("could not be checked", rec["payload"]["skipped"])
+        self.assertEqual(rec["meta"]["gaps"], [{"what": "Git changes", "cause": "skipped_for_safety"}])
+        self.assertIsNone(run(str(repo), ["config", "--no-such-option"], empty_exit=1))
+        self.assertEqual(run(str(repo), ["config", "--get-regexp", "^nothing$"], empty_exit=1), "")
+
     def test_crafted_head_cannot_read_other_files(self) -> None:
         repo = make_repo(self.root / "repo")
         (self.root / "secret").write_text("top secret words\n", encoding="utf-8")
