@@ -189,6 +189,14 @@ class FailureTests(HookCase):
 
 
 class RedactionTests(Case):
+    def test_values_under_a_secret_name(self) -> None:
+        given = {"password": 12345678, "credentials": {"value": "plain-words"}, "max_tokens": 4000, "session_id": "s-1"}
+        stored, count, _ = redact.prepare_payload({"tool_input": given}, max_bytes=16384, salt=b"x")
+        self.assertEqual(count, 2)
+        self.assertNotIn("plain-words", str(stored))
+        self.assertNotIn("12345678", str(stored["tool_input"]))
+        self.assertEqual((stored["tool_input"]["max_tokens"], stored["tool_input"]["session_id"]), (4000, "s-1"))
+
     def test_keys_labels_and_names_are_scrubbed(self) -> None:
         payload = {"tool_input": {FAKE_AWS_KEY: 1, "password": "hunter2hunter2", "list": [f"x {FAKE_AWS_KEY}"]}}
         stored, count, _ = redact.prepare_payload(payload, max_bytes=16384, salt=config.get_salt())

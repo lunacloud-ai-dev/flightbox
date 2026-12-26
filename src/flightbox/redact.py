@@ -173,15 +173,16 @@ class _Scrubber:
         return clean
 
     def value(self, val: Any, key: str = "") -> Any:
+        secret = bool(_SENSITIVE_KEY.search(key))
+        if secret and val and isinstance(val, (str, int, float)) and not isinstance(val, bool):
+            self.redactions += 1
+            return "[REDACTED]"
         if isinstance(val, str):
-            if val and _SENSITIVE_KEY.search(key):
-                self.redactions += 1
-                return "[REDACTED]"
             return self.text(val)
         if isinstance(val, list):
             return [self.value(item, key) for item in val]
         if isinstance(val, dict):
-            return {self.text(str(k)): self.value(v, str(k)) for k, v in val.items()}
+            return {self.text(str(k)): self.value(v, key if secret else str(k)) for k, v in val.items()}
         return val
 
 
