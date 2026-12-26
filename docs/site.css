@@ -1765,6 +1765,15 @@
     text-align: start;
     vertical-align: top;
   }
+
+  /* Headline: size follows the column, so each sentence stays on one line */
+  .hero-copy {
+    container-type: inline-size;
+  }
+
+  .hero-copy h1 {
+    font-size: min(10cqi, 5.5rem);
+  }
 }
 
 /* These need JavaScript; theme-init.js adds the class. Outside the layers, so it wins over them. */
