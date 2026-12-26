@@ -1,11 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="{{PROJECT_NAME}}">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="flightbox">
   <style>
     .bg { fill: #284cd2; }
     @media (prefers-color-scheme: dark) { .bg { fill: #3658d7; } }
   </style>
-  <!-- Starter mark: keep the blue square and one yellow shape, change the rest per project. -->
   <rect class="bg" width="32" height="32" fill="#284cd2"/>
-  <rect x="7" y="7" width="18" height="5" fill="#ffffff"/>
-  <rect x="7" y="14" width="5" height="11" fill="#ffffff"/>
-  <rect x="14" y="14" width="11" height="11" fill="#ffd166"/>
+  <path d="M11 6h10v4h5v15H6V10h5z M14 8.5V10h4V8.5z" fill="#ffffff" fill-rule="evenodd"/>
+  <circle cx="16" cy="17.5" r="4.5" fill="#ffd166"/>
 </svg>
