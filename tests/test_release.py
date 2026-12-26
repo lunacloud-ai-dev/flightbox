@@ -13,6 +13,9 @@ from pathlib import Path
 from helpers import Case
 
 ROOT = Path(__file__).resolve().parent.parent
+# The interpreter that install.py uses. `status` only knows hooks that name the one it runs with, and
+# in a virtual environment or on macOS `sys.executable` can be another path.
+PYTHON = os.path.abspath(getattr(sys, "_base_executable", None) or sys.executable)
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import build_release  # noqa: E402
@@ -40,7 +43,7 @@ class ReleaseTests(Case):
         env = {k: v for k, v in os.environ.items() if k != "XDG_DATA_HOME"}
         env["LOCALAPPDATA"] = str(self.root / "local")
         done = subprocess.run(
-            [sys.executable, *args],
+            [PYTHON, *args],
             env=env, cwd=self.root, stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False,
         )  # fmt: skip
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
