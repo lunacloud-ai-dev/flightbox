@@ -50,6 +50,11 @@ Signing is optional and needs `ssh-keygen` from OpenSSH 8.1 or later. Without it
 - Someone with full access to your computer could rebuild the whole chain. An anchor kept elsewhere is what exposes that.
 - It records only what the AI tool reports through its hooks.
 
+## Roadmap
+
+- **Version 1 (in development):** Claude Code, Copilot CLI and VS Code.
+- **Next version (planned):** Google Antigravity.
+
 ## Repository layout
 
 | Path | What it holds |
