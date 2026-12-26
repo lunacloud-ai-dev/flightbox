@@ -1,5 +1,5 @@
 {
-  "is_template": true,
+  "is_template": false,
   "codeql": "auto",
   "codeql_languages": [],
   "extra_top_level": {},
