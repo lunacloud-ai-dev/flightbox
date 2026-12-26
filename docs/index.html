@@ -135,7 +135,9 @@ flightbox status</code></pre>
   <section id="features" tabindex="-1" class="section">
     <h2 class="section-title">What you get</h2>
     <ul class="tool-grid" role="list">
-      <li class="tool-card"><h3>Step by step</h3><p>Prompts, tool calls with their parameters, results, errors and the final answer, in order.</p></li>
+      <li class="tool-card"><h3>From action to consequence</h3><p>Follow a session from prompt to reasoning, tool call, permission, result and changed files.</p></li>
+      <li class="tool-card"><h3>Gaps shown as gaps</h3><p>What the AI tool does not report is recorded as missing, with the cause where known.</p></li>
+      <li class="tool-card"><h3>Permissions</h3><p>Permission requests and denials, where the AI tool reports them. flightbox only observes and never decides.</p></li>
       <li class="tool-card"><h3>File changes</h3><p>A fingerprint of each file before and after the agent’s edit tools change it.</p></li>
       <li class="tool-card"><h3>Tamper-evident record</h3><p>Every event carries a hash of the one before it. One check finds edits and gaps.</p></li>
       <li class="tool-card"><h3>Redaction first</h3><p>Detected secrets are masked before anything is written to disk.</p></li>
@@ -184,6 +186,7 @@ flightbox status</code></pre>
               <span class="tip" role="status"></span>
             </span>
             <pre role="region" aria-labelledby="cap-look" tabindex="0"><code id="code-look">flightbox flights                 # list recorded sessions
+flightbox trace last              # from prompt to consequence, gaps included
 flightbox timeline last           # the newest session, event by event
 flightbox show 42                 # one event in full
 flightbox search "migration"      # search the recorded text
@@ -233,7 +236,7 @@ flightbox prune                   # show what would be deleted</code></pre>
     </details>
 
     <details id="what-is-recorded" class="doc-section">
-      <summary><h2 class="summary-title">What is recorded</h2><span class="summary-meta">Contents, limits and defaults</span></summary>
+      <summary><h2 class="summary-title">What is recorded</h2><span class="summary-meta">Defaults, and what each AI tool reports</span></summary>
       <div class="details-body">
         <div class="table-wrap" role="region" aria-label="What is recorded" tabindex="0">
           <table>
@@ -250,6 +253,21 @@ flightbox prune                   # show what would be deleted</code></pre>
           </table>
         </div>
         <p>Copilot CLI and VS Code’s Copilot agent send the same data, so both are recorded as <code>copilot</code>.</p>
+        <h3>What each AI tool reports</h3>
+        <div class="table-wrap" role="region" aria-label="What each AI tool reports" tabindex="0">
+          <table>
+            <thead><tr><th scope="col">Item</th><th scope="col">Claude Code</th><th scope="col">Copilot CLI and agent</th><th scope="col">VS Code Local agent</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Prompts, tool calls, results</th><td>Yes</td><td>Yes</td><td>Yes</td></tr>
+              <tr><th scope="row">Replies and tokens</th><td>From the session file</td><td>From the session file</td><td>No</td></tr>
+              <tr><th scope="row">Reasoning</th><td>A summary, often withheld</td><td>From the session file</td><td>No</td></tr>
+              <tr><th scope="row">Permission requests</th><td>Yes</td><td>Copilot CLI only</td><td>No</td></tr>
+              <tr><th scope="row">Permission denials</th><td>Yes</td><td>From the session file</td><td>No</td></tr>
+              <tr><th scope="row">Permission approvals</th><td>No; only inferred when the tool runs</td><td>From the session file</td><td>No</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>What is missing is recorded as a gap. Links that flightbox can only infer are marked as inferred.</p>
       </div>
     </details>
 
@@ -285,7 +303,6 @@ flightbox prune                   # show what would be deleted</code></pre>
       <div class="details-body">
         <ol class="roadmap" role="list">
           <li class="roadmap-item"><h3>First version <span class="tag">Available</span></h3><p>Everything on this page, for Claude Code, Copilot CLI and VS Code.</p></li>
-          <li class="roadmap-item"><h3>From action to consequence <span class="tag tag-planned">In development</span></h3><p>Permissions, the agent’s reasoning where the AI tool provides it, links between related events, and gaps shown as gaps.</p></li>
           <li class="roadmap-item"><h3>Next version <span class="tag tag-planned">Planned</span></h3><p>Support for Google Antigravity.</p></li>
         </ol>
       </div>
@@ -297,8 +314,9 @@ flightbox prune                   # show what would be deleted</code></pre>
         <ul>
           <li>Tamper-evident does not mean tamper-proof. flightbox can show that a record was changed; it cannot stop someone from changing or deleting it.</li>
           <li>Someone with full access to your computer could rebuild the whole chain. An anchor kept elsewhere is what exposes that.</li>
-          <li>So far, Copilot CLI and VS Code are tested with sample data, not with the real apps. In Claude Code, only the session start and prompt hooks have run in the real app.</li>
+          <li>So far, Copilot CLI and VS Code are tested with sample data, not with the real apps. In Claude Code, only the session start, prompt and session end hooks have run in the real app.</li>
           <li>It records what the AI tool reports through its hooks. Anything the tool does not report is not in the record.</li>
+          <li>Recorded reasoning is what the AI tool gives. It does not prove why the agent acted.</li>
           <li>A record shows what was logged. It does not prove that an AI answer was correct.</li>
         </ul>
       </div>

@@ -7,7 +7,7 @@
 [![Platforms: Linux | macOS | Windows](https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows-lightgrey)](.github/workflows/)
 [![Dependencies: none](https://img.shields.io/badge/dependencies-none-brightgreen)](pyproject.toml)
 
-[Changelog](CHANGELOG.md) · [Security](private_docs/security.md)
+[Project website](https://lunacloud-ai-dev.github.io/flightbox/) · [Changelog](CHANGELOG.md) · [Security](private_docs/security.md)
 
 The vault for your AI coding sessions. Like the event data recorder in a vehicle, flightbox keeps what was done and what happened as a consequence, so you can understand the situation at hand. It is lightweight and tamper-evident, keeps its records on your own computer, and works with **Claude Code**, **Copilot CLI** and **VS Code**.
 
@@ -26,7 +26,7 @@ flightbox status
 Restart Claude Code, Copilot CLI or VS Code, work as usual, then:
 
 ```sh
-flightbox timeline last       # what happened, event by event
+flightbox trace last          # from prompt to consequence, step by step
 flightbox verify              # check that nothing was changed
 ```
 
@@ -58,6 +58,7 @@ A recorded session is called a **flight**. Run `flightbox --help` for every comm
 
 ```sh
 flightbox flights                 # list recorded sessions
+flightbox trace last              # from prompt to reasoning, tool call, permission, result and files
 flightbox timeline last           # the newest session, event by event
 flightbox show 42                 # one event in full
 flightbox search "migration"      # search the recorded text
@@ -107,7 +108,18 @@ flightbox prune                           # show what would be deleted; --yes de
 | Tokens | From the Claude Code and Copilot session files |
 | Retention | Up to 500 MB or 90 days; pinned flights are kept |
 
-Copilot CLI and VS Code's Copilot agent send the same data, so both are recorded as `copilot`. VS Code's older Local agent gives no token counts.
+Copilot CLI and VS Code's Copilot agent send the same data, so both are recorded as `copilot`. The hosts report different things:
+
+| Item | Claude Code | Copilot CLI and agent | VS Code Local agent |
+|---|---|---|---|
+| Prompts, tool calls, results | Yes | Yes | Yes |
+| Replies and tokens | From the session file | From the session file | No |
+| Reasoning | A summary, often withheld | From the session file | No |
+| Permission requests | Yes | Copilot CLI only | No |
+| Permission denials | Yes | From the session file | No |
+| Permission approvals | No; only inferred when the tool runs | From the session file | No |
+
+What is missing is recorded as a **gap**, with its cause where known, and shown in `status`, `trace`, reports and exports. Links that flightbox can only infer are marked as inferred. Permission hooks only observe; they never decide.
 
 ## Security and privacy
 
@@ -122,14 +134,14 @@ Details and tests: [private_docs/security.md](private_docs/security.md).
 
 ## Limits
 
-- Copilot CLI and VS Code are tested with sample data, not with the real apps. In Claude Code, only the session start and prompt hooks have run in the real app.
+- Copilot CLI and VS Code are tested with sample data, not with the real apps. In Claude Code, only the session start, prompt and session end hooks have run in the real app.
 - Tamper-evident does not mean tamper-proof: flightbox can show that a record was changed, not prevent it.
 - Someone with full access to your computer could rebuild the whole chain. An anchor kept elsewhere is what exposes that.
+- Recorded reasoning is what the AI tool gives. It does not prove why the agent acted.
 - It records only what the AI tool reports. By default, a recording error does not stop your work; it is logged and marked as a gap.
 
 ## Roadmap
 
-- **In development:** permissions, the agent's reasoning where the AI tool provides it, links between related events, and gaps shown as gaps.
 - **Next version (planned):** Google Antigravity.
 
 ## Repository layout
