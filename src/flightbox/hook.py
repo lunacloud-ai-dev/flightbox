@@ -13,7 +13,7 @@ import uuid
 from collections.abc import Iterable
 from typing import Any
 
-from . import anchor, calls, config, filelock, gitinfo, hosts, install, ledger, redact, transcripts
+from . import anchor, calls, config, filelock, gitinfo, hosts, install, ledger, redact, segments, transcripts
 
 MAX_STDIN_BYTES = 32 * 1024 * 1024
 _MAX_PENDING = 200
@@ -490,6 +490,8 @@ def run_hook(args: list[str], stdin_text: str | None = None) -> int:
         event = host.parse(payload, hint)
         if event is not None:
             record(event, host.transcript, cfg)
+            if event.kind in ("session_start", "turn_stop", "session_end"):  # no tool call waits for these
+                segments.pack_finished(limit=1)
     except Exception as exc:  # noqa: BLE001 - a recorder must not break the session it records
         config.log_error(f"hook:{name}:{kind}", exc)
         _note_gap(f"{name}:{kind}", exc)

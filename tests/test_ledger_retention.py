@@ -96,7 +96,7 @@ class LedgerRetentionTests(unittest.TestCase):
         self.assertEqual(len(ledger.flight_timeline("f1")), 3)
 
         # Tamper payload -> verify catches payload_hash mismatch
-        seg = ledger.list_segments()[0]
+        seg = ledger.list_segments()[0].plain
         orig = seg.read_text(encoding="utf-8")
         lines = orig.splitlines()
         rec = json.loads(lines[0])

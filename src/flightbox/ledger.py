@@ -6,20 +6,18 @@ import contextlib
 import hashlib
 import json
 import os
-import re
 import sqlite3
 import sys
 import tempfile
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
-from . import config, filelock, redact
+from . import config, filelock, redact, segments
 
 GENESIS = "0" * 64
 RECORD_VERSION = 1
-_SEG_RE = re.compile(r"^seg-(\d{6})\.jsonl$")
 
 _INDEX_SCHEMA = """
 CREATE TABLE IF NOT EXISTS flights (
@@ -126,27 +124,18 @@ def _parse_iso(ts: str | None) -> datetime | None:
         return None
 
 
-def list_segments() -> list[Path]:
-    """Return all segment JSONL paths in ascending numeric order."""
-    seg_dir = config.segments_dir()
-    if not seg_dir.is_dir():
-        return []
-    found: list[tuple[int, Path]] = []
-    for entry in seg_dir.iterdir():
-        m = _SEG_RE.match(entry.name)
-        if m and entry.is_file():
-            found.append((int(m.group(1)), entry))
-    found.sort(key=lambda item: item[0])
-    return [p for _, p in found]
+def list_segments() -> list[segments.Segment]:
+    """Every record file, packed or not, oldest first."""
+    return segments.list_all()
 
 
-def _segment_num(path: Path) -> int:
-    m = _SEG_RE.match(path.name)
-    return int(m.group(1)) if m else 0
-
-
-def _segment_path(num: int) -> Path:
-    return config.segments_dir() / f"seg-{num:06d}.jsonl"
+def _active_path() -> Path:
+    """The file new records go to."""
+    plain = segments.list_plain()
+    if plain:
+        return config.segments_dir() / plain[-1].name
+    packed = segments.list_all()
+    return config.segments_dir() / segments.file_name(packed[-1].number + 1 if packed else 1)
 
 
 def read_checkpoints() -> list[dict[str, Any]]:
@@ -192,28 +181,27 @@ def _append_checkpoint(entry: dict[str, Any]) -> None:
     _append_bytes(config.checkpoints_path(), ("\n" + canonical_json(entry) + "\n").encode("utf-8"))
 
 
-def _tail_last_record(path: Path) -> dict[str, Any] | None:
+def _last_record(fh: BinaryIO) -> dict[str, Any] | None:
     """The last intact record of a segment, however long its line is.
 
     Damaged lines are passed over so recording can go on; `verify` still stops at them.
     """
     window = 64 * 1024
-    with path.open("rb") as fh:
-        size = fh.seek(0, os.SEEK_END)
-        while True:
-            start = max(0, size - window)
-            fh.seek(start)
-            lines = fh.read(size - start).split(b"\n")
-            for line in reversed(lines if start == 0 else lines[1:]):  # the first line may be cut in half
-                try:
-                    rec = json.loads(line)
-                except ValueError:
-                    continue
-                if isinstance(rec, dict) and _is_int(rec.get("seq")) and isinstance(rec.get("chain_hash"), str):
-                    return rec
-            if start == 0:
-                return None
-            window *= 4
+    size = fh.seek(0, os.SEEK_END)
+    while True:
+        start = max(0, size - window)
+        fh.seek(start)
+        lines = fh.read(size - start).split(b"\n")
+        for line in reversed(lines if start == 0 else lines[1:]):  # the first line may be cut in half
+            try:
+                rec = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(rec, dict) and _is_int(rec.get("seq")) and isinstance(rec.get("chain_hash"), str):
+                return rec
+        if start == 0:
+            return None
+        window *= 4
 
 
 def _repair_torn_tail_locked(path: Path) -> dict[str, Any] | None:
@@ -248,17 +236,10 @@ def _repair_torn_tail_locked(path: Path) -> dict[str, Any] | None:
     }
 
 
-def _read_segment_records(path: Path) -> list[dict[str, Any]]:
-    out: list[dict[str, Any]] = []
-    with path.open("r", encoding="utf-8") as fh:
-        for line in fh:
-            s = line.strip()
-            if not s:
-                continue
-            obj = json.loads(s)
-            if isinstance(obj, dict):
-                out.append(obj)
-    return out
+def _read_segment_records(seg: segments.Segment) -> list[dict[str, Any]]:
+    with seg.open() as fh:
+        found = [json.loads(line) for line in fh if line.strip()]
+    return [rec for rec in found if isinstance(rec, dict)]
 
 
 def iter_all_records() -> list[tuple[str, dict[str, Any]]]:
@@ -272,11 +253,12 @@ def iter_all_records() -> list[tuple[str, dict[str, Any]]]:
 
 def ledger_head() -> tuple[int, str]:
     """Return `(last_seq, last_chain_hash)` across segments/checkpoints."""
-    segs = list_segments()
-    for seg in reversed(segs):
-        rec = _tail_last_record(seg)
-        if rec is not None:
-            return int(rec["seq"]), str(rec["chain_hash"])
+    for listed in (segments.list_plain, segments.list_all):  # the zips are almost never needed
+        for seg in reversed(listed()):
+            with seg.open() as fh:
+                rec = _last_record(fh)
+            if rec is not None:
+                return int(rec["seq"]), str(rec["chain_hash"])
     cps = read_checkpoints()
     if cps:
         last = cps[-1]
@@ -632,29 +614,23 @@ def _best_effort_index(seg_name: str, rec: dict[str, Any], pinned_flights: set[s
         config.log_error("index_update", exc)
 
 
-def _first_record(path: Path) -> dict[str, Any] | None:
-    with path.open("rb") as fh:
-        line = fh.readline()
-    return json.loads(line) if line.strip() else None
-
-
-def _segment_pinned(seg: Path, pins: dict[str, Any]) -> bool:
-    """True if a pinned flight or tag has a record in `seg`. Only lines that mention one are parsed."""
+def _mentions_pinned(fh: BinaryIO, pins: dict[str, Any]) -> bool:
+    """True if a pinned flight or tag has a record in this segment. Only lines that mention one are parsed."""
     flights, tags = set(pins["flights"]), set(pins["tags"])
     needles = [json.dumps(name).encode("ascii") for name in flights | tags]
-    if not needles:
-        return False
-    with seg.open("rb") as fh:
-        for line in fh:
-            if any(n in line for n in needles):
-                rec = json.loads(line)
-                if str(rec.get("flight_id")) in flights or _flight_tags_set(rec) & tags:
-                    return True
+    for line in fh if needles else ():
+        if any(n in line for n in needles):
+            rec = json.loads(line)
+            if str(rec.get("flight_id")) in flights or _flight_tags_set(rec) & tags:
+                return True
     return False
 
 
 def _prune_segments_locked(*, max_mb: int | None, max_days: int | None, dry_run: bool) -> dict[str, Any]:
-    """Remove old sealed segments. Only segments over a limit are read, so this stays cheap in a hook."""
+    """Remove old sealed segments. The caller holds the ledger lock and the pack lock.
+
+    Only segments that may be over a limit are read, so this stays cheap in a hook.
+    """
     result: dict[str, Any] = {
         "dry_run": dry_run,
         "removed_segments": [],
@@ -662,44 +638,65 @@ def _prune_segments_locked(*, max_mb: int | None, max_days: int | None, dry_run:
         "skipped_pinned": 0,
         "checkpoints": [],
     }
-    segs = list_segments()
+    unreadable: list[str] = []
+    segs = segments.list_all(unreadable)
+    for text in unreadable:
+        config.log_error("prune", text)  # kept as evidence
     pins = load_pins()
-    remaining = sum(s.stat().st_size for s in segs)
+    remaining = sum(s.size for s in segs)
     cap = max_mb * 1024 * 1024 if max_mb else None
     cutoff = datetime.now(timezone.utc) - timedelta(days=max_days) if max_days else None
+    doomed: list[segments.Segment] = []
+    checkpoints: dict[int, dict[str, Any]] = {}
 
     for seg in segs[:-1]:  # never the active segment
-        size = seg.stat().st_size
-        last = _tail_last_record(seg)
-        # Every segment is sealed when the next one opens, so the seal's time is the newest in it.
-        when = _parse_iso(last.get("ts")) if last else None
-        over_age = cutoff is not None and when is not None and when < cutoff
         over_cap = cap is not None and remaining > cap
-        if not over_age and not over_cap:
+        if not over_cap and cutoff is None:
+            break
+        try:
+            fh = seg.open()
+        except (OSError, ValueError) as exc:
+            config.log_error("prune", exc)  # damaged inside its zip: kept as evidence
             continue
-        if last is None and size:
-            continue  # damaged: keep it as evidence
-        if _segment_pinned(seg, pins):
-            result["skipped_pinned"] += 1
-            continue
-        result["removed_segments"].append(seg.name)
-        result["freed_bytes"] += size
-        remaining -= size
-        if dry_run:
-            continue
-        first = _first_record(seg)
-        if first is not None and last is not None:
-            # One checkpoint per segment, written first: a crash at any point leaves a chain that verifies.
-            checkpoint = {
+        with fh:
+            last = _last_record(fh)
+            # Every segment is sealed when the next one opens, so the seal's time is the newest in it.
+            when = _parse_iso(last.get("ts")) if last else None
+            if cutoff is not None and when is not None and when >= cutoff:
+                cutoff = None  # the segments after this one are newer still
+            over_age = cutoff is not None and when is not None
+            if not over_age and not over_cap:
+                continue
+            if last is None and seg.size:
+                continue  # damaged: keep it as evidence
+            fh.seek(0)
+            if _mentions_pinned(fh, pins):
+                result["skipped_pinned"] += 1
+                continue
+            fh.seek(0)
+            line = fh.readline()
+        if last is not None and segments.month_of(line) is None:
+            continue  # damaged as well
+        doomed.append(seg)
+        remaining -= seg.size
+        if last is not None:
+            first = json.loads(line)
+            checkpoints[seg.number] = {
                 "at": config.now_iso(),
                 "pruned_from_seq": first["seq"],
                 "pruned_through_seq": last["seq"],
                 "prev_hash": first["prev_hash"],
                 "chain_hash": last["chain_hash"],
             }
+
+    if not dry_run:
+        # One checkpoint per segment, written first: a crash at any point leaves a chain that verifies.
+        for checkpoint in checkpoints.values():
             _append_checkpoint(checkpoint)
-            result["checkpoints"].append(checkpoint)
-        seg.unlink()
+        doomed = segments.remove(doomed)
+        result["checkpoints"] = [checkpoints[s.number] for s in doomed if s.number in checkpoints]
+    result["removed_segments"] = [s.name for s in doomed]
+    result["freed_bytes"] = sum(s.size for s in doomed)
 
     if dry_run or not result["removed_segments"]:
         return result
@@ -707,7 +704,7 @@ def _prune_segments_locked(*, max_mb: int | None, max_days: int | None, dry_run:
     # The chain itself names what was removed, so a checkpoint added by hand can be told apart.
     seq, prev_hash = ledger_head()
     rec = _write_record_locked(
-        seg_path=segs[-1],
+        seg_path=_active_path(),
         seq=seq + 1,
         prev_hash=prev_hash,
         ts=config.now_iso(),
@@ -739,8 +736,33 @@ def _drop_index() -> None:
 def prune_segments(*, max_mb: int | None = None, max_days: int | None = None, dry_run: bool = True) -> dict[str, Any]:
     """Prune eligible sealed segments (respecting pinned flights/tags) and emit checkpoints."""
     config.ensure_dirs()
-    with filelock.locked(config.lock_path()):
+    with filelock.locked(config.pack_lock_path()), filelock.locked(config.lock_path()):
         return _prune_segments_locked(max_mb=max_mb, max_days=max_days, dry_run=dry_run)
+
+
+def _prune_after_append(max_mb: int, max_days: int) -> None:
+    """The event is on disk already, so a failure here must not look like a lost event."""
+    try:
+        # Taken the other way round than in `prune_segments`, so it must not wait.
+        with filelock.locked(config.pack_lock_path(), timeout=0):
+            _prune_segments_locked(
+                max_mb=max_mb if max_mb > 0 else None, max_days=max_days if max_days > 0 else None, dry_run=False
+            )
+    except TimeoutError:
+        pass  # a session is packing; the next session start tries again
+    except (OSError, ValueError) as exc:
+        config.log_error("prune", exc)
+
+
+def _is_finished(active: Path, max_bytes: int) -> bool:
+    """A file is finished when it is full or when a new month starts, so that a month fits one zip."""
+    if not active.exists():
+        return False
+    if active.stat().st_size >= max_bytes:
+        return True
+    with active.open("rb") as fh:
+        month = segments.month_of(fh.readline())
+    return month is not None and month < config.now_iso()[:7]
 
 
 def append_event(
@@ -770,8 +792,7 @@ def append_event(
     event_ts = ts or config.now_iso()
 
     with filelock.locked(config.lock_path()):
-        segs = list_segments()
-        active = segs[-1] if segs else _segment_path(1)
+        active = _active_path()
         torn = _repair_torn_tail_locked(active)
         seq, prev_hash = ledger_head()
         rotated = False
@@ -794,7 +815,7 @@ def append_event(
             )
             _best_effort_index(active.name, gap, pinned_flights)
             seq, prev_hash = int(gap["seq"]), str(gap["chain_hash"])
-        if active.exists() and active.stat().st_size >= max_seg:
+        if _is_finished(active, max_seg):
             seal_rec = _write_record_locked(
                 seg_path=active,
                 seq=seq + 1,
@@ -810,7 +831,7 @@ def append_event(
             _best_effort_index(active.name, seal_rec, pinned_flights)
             seq = int(seal_rec["seq"])
             prev_hash = str(seal_rec["chain_hash"])
-            active = _segment_path(_segment_num(active) + 1)
+            active = active.with_name(segments.file_name(int(active.name[4:10]) + 1))
             rotated = True
 
         rec = _write_record_locked(
@@ -828,11 +849,7 @@ def append_event(
         _best_effort_index(active.name, rec, pinned_flights)
 
         if (rotated or kind == "session_start") and (ret_mb > 0 or ret_days > 0):
-            _prune_segments_locked(
-                max_mb=ret_mb if ret_mb > 0 else None,
-                max_days=ret_days if ret_days > 0 else None,
-                dry_run=False,
-            )
+            _prune_after_append(ret_mb, ret_days)
         return rec
 
 
@@ -904,7 +921,8 @@ REQUIRED_FIELDS = (
 def verify_ledger(*, anchors: list[dict[str, Any]] | None = None, strict: bool = False) -> dict[str, Any]:
     """Verify the entire segmented JSONL hash chain, checkpoints, and optional external anchors."""
     problems: list[str] = []
-    segs = list_segments()
+    segs = segments.list_all(problems)
+    unreadable = len(problems)
     cps = read_checkpoints()
     cp_by_start: dict[int, dict[str, Any]] = {}
     used_checkpoints: list[dict[str, Any]] = []
@@ -929,8 +947,14 @@ def verify_ledger(*, anchors: list[dict[str, Any]] | None = None, strict: bool =
 
     for seg in segs:
         try:
-            text = seg.read_text(encoding="utf-8")
-        except OSError as exc:
+            with seg.open() as fh:
+                raw = fh.read()
+            if seg.plain and seg.pack:
+                with seg.open_packed() as fh:
+                    if fh.read() != raw:
+                        problems.append(f"{seg.name}: the plain file and the one in {seg.pack.name} differ")
+            text = raw.decode("utf-8")
+        except (OSError, ValueError) as exc:
             problems.append(f"{seg.name}: unreadable ({exc})")
             break
         for lineno, line in enumerate(text.splitlines(), 1):
@@ -993,7 +1017,7 @@ def verify_ledger(*, anchors: list[dict[str, Any]] | None = None, strict: bool =
             prev_chain = expected_chain
             seq_hashes[seq] = expected_chain
             count += 1
-        if problems:
+        if len(problems) > unreadable:
             break
 
     anchors_checked = 0
@@ -1116,16 +1140,13 @@ def resolve_flight_id(selector: str) -> str | None:
         conn.close()
 
 
-def load_records_by_seqs(seqs: set[int]) -> dict[int, dict[str, Any]]:
-    """Load full canonical records for a set of sequence numbers from segments."""
-    if not seqs:
-        return {}
+def _load_records(rows: list[tuple[int, str]]) -> dict[int, dict[str, Any]]:
+    """Full records for `(seq, segment name)` pairs from the index. Only those segments are read."""
+    seqs, names = {seq for seq, _ in rows}, {name for _, name in rows}
     out: dict[int, dict[str, Any]] = {}
-    for seg in list_segments():
-        for rec in _read_segment_records(seg):
-            s = int(rec["seq"])
-            if s in seqs:
-                out[s] = rec
+    for seg in list_segments() if rows else []:
+        if seg.name in names:
+            out.update((int(rec["seq"]), rec) for rec in _read_segment_records(seg) if int(rec["seq"]) in seqs)
     return out
 
 
@@ -1134,15 +1155,16 @@ def flight_timeline(flight_id: str, *, kind: str | None = None) -> list[dict[str
     try:
         if kind:
             rows = conn.execute(
-                "SELECT seq FROM events WHERE flight_id=? AND kind=? ORDER BY seq",
+                "SELECT seq, segment FROM events WHERE flight_id=? AND kind=? ORDER BY seq",
                 (flight_id, kind),
             ).fetchall()
         else:
-            rows = conn.execute("SELECT seq FROM events WHERE flight_id=? ORDER BY seq", (flight_id,)).fetchall()
-        seqs = {int(r[0]) for r in rows}
+            rows = conn.execute(
+                "SELECT seq, segment FROM events WHERE flight_id=? ORDER BY seq", (flight_id,)
+            ).fetchall()
     finally:
         conn.close()
-    by_seq = load_records_by_seqs(seqs)
+    by_seq = _load_records(rows)
     return [by_seq[s] for s in sorted(by_seq)]
 
 
@@ -1152,23 +1174,22 @@ def get_event(selector: str) -> dict[str, Any] | None:
     try:
         row: tuple[Any, ...] | None = None
         if selector == "last":
-            row = conn.execute("SELECT seq FROM events ORDER BY seq DESC LIMIT 1").fetchone()
+            row = conn.execute("SELECT seq, segment FROM events ORDER BY seq DESC LIMIT 1").fetchone()
         else:
             if selector.isdigit():
-                row = conn.execute("SELECT seq FROM events WHERE seq=?", (int(selector),)).fetchone()
+                row = conn.execute("SELECT seq, segment FROM events WHERE seq=?", (int(selector),)).fetchone()
             if row is None:
                 rows = conn.execute(
-                    "SELECT seq FROM events WHERE event_id LIKE ? ORDER BY seq DESC LIMIT 2",
+                    "SELECT seq, segment FROM events WHERE event_id LIKE ? ORDER BY seq DESC LIMIT 2",
                     (f"{selector}%",),
                 ).fetchall()
                 if len(rows) == 1:
                     row = rows[0]
         if row is None:
             return None
-        target_seq = int(row[0])
     finally:
         conn.close()
-    return load_records_by_seqs({target_seq}).get(target_seq)
+    return _load_records([(row[0], row[1])]).get(row[0])
 
 
 def search_events(
@@ -1260,9 +1281,8 @@ def stats_summary() -> dict[str, int]:
         flights = conn.execute("SELECT COUNT(*) FROM flights WHERE flight_id <> 'system'").fetchone()[0]
     finally:
         conn.close()
-    segments = list_segments()
-    size = sum(s.stat().st_size for s in segments if s.exists())
+    segs = segments.list_all([])  # `verify` names a zip that cannot be read
     return {
         "events": int(events), "flights": int(flights), "errors": int(errors),
-        "segments": len(segments), "disk_bytes": size,
+        "segments": len(segs), "disk_bytes": sum(s.size for s in segs),
     }  # fmt: skip

@@ -29,6 +29,7 @@ from . import (
     programs,
     redact,
     report,
+    segments,
     signing,
     story,
 )
@@ -205,7 +206,7 @@ def _cmd_toggle(args: argparse.Namespace) -> int:
 def _status() -> dict[str, Any]:
     cfg = config.load_config()
     seq, head = ledger.ledger_head()
-    stats = ledger.stats_summary() if ledger.list_segments() else {}
+    stats = ledger.stats_summary() if seq else {}
     return {
         "version": __version__,
         "enabled": cfg["enabled"],
@@ -670,6 +671,21 @@ def _cmd_prune(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_pack(args: argparse.Namespace) -> int:
+    done = segments.pack_finished()
+    waiting = [s.name for s in segments.list_plain()[:-1]]
+    if args.json:
+        _out_json({"packed": done, "not_packed": waiting})
+        return 1 if waiting else 0
+    for pack, names in done.items():
+        _say(f"Packed {len(names)} files into {config.segments_dir() / pack}")
+    if not done and not waiting:
+        _say("Nothing to pack. The file being written stays plain until it is full or the month ends.")
+    if waiting:
+        _err(f"warning: not packed: {', '.join(waiting)}. Another session may be packing; `doctor` shows errors.")
+    return 1 if waiting else 0
+
+
 def _cmd_reindex(args: argparse.Namespace) -> int:
     _say(f"Indexed {ledger.reindex()['events_indexed']} events.")
     return 0
@@ -814,6 +830,7 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--older-than", type=int, metavar="DAYS")
     c.add_argument("--max-mb", type=int)
     c.add_argument("--yes", action="store_true")
+    add("pack", _cmd_pack, "pack finished record files into one zip per month now; this also happens by itself")
     add("reindex", _cmd_reindex, "rebuild the search index", as_json=False)
     return p
 

@@ -172,7 +172,7 @@ class FailureTests(HookCase):
 
     def test_a_record_cut_off_by_a_crash_is_set_aside(self) -> None:
         self.turn_on()
-        seg = ledger.list_segments()[0]
+        seg = ledger.list_segments()[0].plain
         with seg.open("ab") as handle:
             handle.write(b'{"seq":2,"payl')
         self.claude_event("UserPromptSubmit", prompt="after the crash")

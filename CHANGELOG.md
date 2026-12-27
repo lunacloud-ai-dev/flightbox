@@ -4,6 +4,11 @@ Versions follow [Semantic Versioning](https://semver.org/). Releases are tagged 
 
 ## Unreleased
 
+- Finished record files are packed into one zip per month, `segments/YYYY-MM.zip`, which any zip tool opens. The file
+  being written stays plain. Each copy is checked before its original is deleted, and existing records are packed step
+  by step. `pack` does it at once. FlightBox 0.2.x and older cannot read the zips.
+- A record file is now also finished when a new month starts, so the 90-day limit also applies when little is recorded.
+- The size limit counts packed records at their compressed size, so more history fits.
 - The tool is now written FlightBox, and its command is `luna-app-flightbox` instead of `flightbox`. Run the new
   `install.py` to switch: on Linux and macOS it removes the old command, on Windows it prints the new line for your
   PowerShell profile. Hooks, records, settings and the `FLIGHTBOX*` environment variables keep their names.

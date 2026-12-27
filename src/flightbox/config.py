@@ -74,6 +74,10 @@ def lock_path() -> Path:
     return data_dir() / "ledger.lock"
 
 
+def pack_lock_path() -> Path:
+    return data_dir() / "pack.lock"
+
+
 def salt_path() -> Path:
     return data_dir() / "hash_salt"
 

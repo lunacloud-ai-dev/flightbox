@@ -98,7 +98,17 @@ luna-app-flightbox config retention --max-mb 500 --max-days 90
 luna-app-flightbox config signing                  # set up signing
 luna-app-flightbox config fail-closed on           # block actions that cannot be recorded
 luna-app-flightbox prune                           # show what would be deleted; --yes deletes
+luna-app-flightbox pack                            # pack finished record files now
 ```
+
+### Where the records are
+
+In the `segments` folder of the data folder that `luna-app-flightbox status` shows:
+
+- `2026-12.zip`: the finished files of one month (UTC). Open it like any other zip; each line in a file is one event.
+- `seg-000042.jsonl`: the file being written. It is finished at 10 MB or when a new month starts, then packed by itself when a session starts or a turn ends.
+
+The original is deleted only after its packed copy has been read back and compared. Leave the zips as they are: `verify` reports a changed one. Do not go back to 0.2.x or older without unpacking the zips into the same folder first.
 
 ## What it records
 
@@ -111,7 +121,7 @@ luna-app-flightbox prune                           # show what would be deleted;
 | Git | Branch, commit and changed files at session start and after each turn |
 | Origin | Username, computer name and repository |
 | Tokens | From the Claude Code and Copilot session files |
-| Retention | Up to 500 MB or 90 days; pinned flights are kept |
+| Retention | Up to 500 MB on disk or 90 days; pinned flights are kept. The search index is not counted |
 
 Copilot CLI and VS Code's Copilot agent send the same data, so both are recorded as `copilot`. The hosts report different things:
 
@@ -130,7 +140,7 @@ What is missing is recorded as a **gap**, with its cause where known, and shown 
 
 - Records stay on your computer. Only `luna-app-flightbox anchor push` uses the network, when you type it.
 - Secrets are masked before anything is saved. Redaction finds known patterns and can miss some, so review an export before you share it.
-- The records are not encrypted. Use disk encryption.
+- The records are not encrypted, and neither are the zips or the search index. Use disk encryption, such as FileVault or BitLocker.
 - `proof-only` exports still show times, repository, branch, username and computer name.
 - Recorded prompts, file names and tool output are treated as untrusted data and are never run.
 - Session records can contain personal or confidential data. Check your organization's rules before you record or share.

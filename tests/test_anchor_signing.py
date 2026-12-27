@@ -45,7 +45,7 @@ class AnchorTests(Case):
         self.turn_on()
         self.ok("anchor", "set", "--file", str(self.root / "a.jsonl"))
         self.ok("verify")
-        seg = ledger.list_segments()[0]
+        seg = ledger.list_segments()[0].plain
         # Someone rebuilds the whole ledger with valid hashes.
         shutil.rmtree(self.home / "segments")
         self.add("another story")
