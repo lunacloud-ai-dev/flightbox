@@ -1,4 +1,4 @@
-"""Build and recognise the hook commands that start flightbox.
+"""Build and recognise the hook commands that start FlightBox.
 
 Every command is `<absolute python> -I <absolute flightbox_run.py> hook <host>`: no launcher
 executable, no PATH lookup, and isolated mode so the project folder never reaches the import path.
@@ -55,7 +55,7 @@ def copilot_hook_entry(event: str, timeout: int) -> dict[str, Any]:
     """Shell form, because VS Code's own (Local) agent does not read `exec`/`args`.
 
     Copilot CLI denies every tool call when a preToolUse hook exits non-zero, so a removed Python or
-    a deleted flightbox would lock the user out. The trailing exit 0 prevents that. The command
+    a deleted FlightBox would lock the user out. The trailing exit 0 prevents that. The command
     holds only fixed, quoted paths; the untrusted payload arrives on stdin.
     """
     args = argv("hook", "copilot", event)
@@ -68,7 +68,7 @@ def copilot_hook_entry(event: str, timeout: int) -> dict[str, Any]:
 
 
 def is_ours(hook: Any, client: str) -> bool:
-    """True if `hook` starts flightbox for `client`, from this or any earlier install folder."""
+    """True if `hook` starts FlightBox for `client`, from this or any earlier install folder."""
     if not isinstance(hook, dict):
         return False
     args = hook.get("args")
@@ -83,7 +83,7 @@ def is_ours(hook: Any, client: str) -> bool:
 def missing_files(*config_paths: str) -> list[str]:
     """Interpreters and runner files named by our hooks that no longer exist.
 
-    Such a hook fails before any flightbox code runs, so only `doctor` can report it.
+    Such a hook fails before any FlightBox code runs, so only `doctor` can report it.
     """
     found: set[str] = set()
 

@@ -1,4 +1,4 @@
-"""Add flightbox's hooks to the hosts' settings, and take them out again.
+"""Add FlightBox's hooks to the hosts' settings, and take them out again.
 
 - A settings file that is not a JSON object is never overwritten.
 - Existing hooks are never removed or reordered.
@@ -272,6 +272,6 @@ def purge_data() -> bool:
     if not folder.exists():
         return False
     if not (folder / "segments").is_dir():
-        raise ApplyError(f"{folder} does not look like a flightbox data folder")
+        raise ApplyError(f"{folder} does not look like a FlightBox data folder")
     shutil.rmtree(folder)
     return True

@@ -23,7 +23,7 @@ _STATE_TABLES = ("transcripts", "session_transcripts", "before_hashes", "calls",
 _TEXT_KINDS = frozenset(
     {"user_prompt", "assistant_turn", "tool_pre", "tool_post", "tool_error", "permission_request", "user_answer"}
 )
-_FAIL_CLOSED = "flightbox could not record this action and fail-closed is on. Run `flightbox doctor`."
+_FAIL_CLOSED = "FlightBox could not record this action and fail-closed is on. Run `luna-app-flightbox doctor`."
 
 
 # ---- state kept between hook runs ------------------------------------------
@@ -351,7 +351,7 @@ def _record_call(rec: _Recorder) -> None:
         _save_state(state)
 
     if kind == "permission_request":
-        # Only observed: flightbox never answers a permission request.
+        # Only observed: FlightBox never answers a permission request.
         payload: dict[str, Any] = {
             "tool_name": event.tool_name,
             "tool_input": event.tool_input,

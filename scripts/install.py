@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Install, upgrade or remove flightbox, from an unpacked release or from a clone of its repository.
+"""Install, upgrade or remove FlightBox, from an unpacked release or from a clone of its repository.
 
     python3 install.py              install, or upgrade
     python3 install.py --uninstall  remove the program and its hooks, keep the records
 
 In a clone, the script is `scripts/install.py`. It copies the program to your user data folder, so that
-moving or deleting the folder it came from does not break the hooks, then runs `flightbox init`. It downloads nothing, needs no administrator rights and installs no
-Python packages. Recording stays off until you run `flightbox on`.
+moving or deleting the folder it came from does not break the hooks, then adds the hooks. It downloads
+nothing, needs no administrator rights and installs no Python packages. Recording stays off until you
+run `luna-app-flightbox on`.
 """
 
 from __future__ import annotations
@@ -24,6 +25,9 @@ MIN_PYTHON = (3, 10)
 HERE = Path(__file__).resolve().parent
 SOURCE = HERE / "app" if (HERE / "app").is_dir() else HERE.parent / "src"  # a release, or a clone
 RUNNER = "flightbox_run.py"
+COMMAND = "luna-app-flightbox"
+OLD_COMMAND = "flightbox"  # up to version 0.1.x
+# Marks the command files this script wrote. Files from 0.1.x hold the same line, so do not change it.
 WRAPPER_NOTE = "# Starts flightbox. Written by flightbox's scripts/install.py."
 
 
@@ -49,7 +53,7 @@ def check_app_dir(app: Path) -> None:
     if app.is_symlink():
         raise InstallError(f"{app} is a link; choose another folder with --app-dir")
     if app.exists() and not (app / RUNNER).is_file():
-        raise InstallError(f"{app} exists but is not a flightbox folder; choose another one with --app-dir")
+        raise InstallError(f"{app} exists but is not a FlightBox folder; choose another one with --app-dir")
     if SOURCE.is_relative_to(app.resolve()):
         raise InstallError("the app folder cannot hold the files to install")
 
@@ -80,8 +84,8 @@ def run_flightbox(folder: Path, *args: str) -> int:
     return subprocess.run([python_exe(), "-I", str(folder / RUNNER), *args], check=False).returncode
 
 
-def wrapper_path() -> Path:
-    return Path.home() / ".local" / "bin" / "flightbox"
+def wrapper_path(name: str = COMMAND) -> Path:
+    return Path.home() / ".local" / "bin" / name
 
 
 def is_our_wrapper(path: Path) -> bool:
@@ -92,23 +96,28 @@ def is_our_wrapper(path: Path) -> bool:
 
 
 def add_command(app: Path) -> None:
-    """Make `flightbox` a command. On Windows a script file would be blocked or need a .bat, so only explain."""
+    """Make `luna-app-flightbox` a command. On Windows a script file would be blocked or need a .bat, so only explain."""
     command = [python_exe(), "-I", str(app / RUNNER)]
     if os.name == "nt":
         quoted = " ".join("'" + part.replace("'", "''") + "'" for part in command)
-        print("\nTo get the `flightbox` command, add this line to your PowerShell profile ($PROFILE):")
-        print(f"  function flightbox {{ & {quoted} @args }}")
+        print("\nTo get the `luna-app-flightbox` command, add this line to your PowerShell profile ($PROFILE):")
+        print(f"  function {COMMAND} {{ & {quoted} @args }}")
+        print(f"If the profile has a `function {OLD_COMMAND}` line from version 0.1.x, delete that line.")
         return
     path = wrapper_path()
     if os.path.lexists(path) and not is_our_wrapper(path):
         print(
-            f"\n{path} belongs to something else, so it was left alone. Start flightbox with:\n  {shlex.join(command)}"
+            f"\n{path} belongs to something else, so it was left alone. Start FlightBox with:\n  {shlex.join(command)}"
         )
         return
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(f'#!/bin/sh\n{WRAPPER_NOTE}\nexec {shlex.join(command)} "$@"\n', encoding="utf-8")
     path.chmod(0o755)
     print(f"\nCommand: {path}")
+    old = wrapper_path(OLD_COMMAND)
+    if is_our_wrapper(old):
+        old.unlink()
+        print(f"It replaces `{OLD_COMMAND}`, which was removed.")
     if str(path.parent) not in os.environ.get("PATH", "").split(os.pathsep):
         print(f"{path.parent} is not on your PATH. Add it, or use the full path.")
 
@@ -117,7 +126,7 @@ def install(args: argparse.Namespace) -> int:
     app = Path(args.app_dir).expanduser().absolute()
     check_app_dir(app)
     copy_app(app)
-    print(f"Copied flightbox to {app}")
+    print(f"Copied FlightBox to {app}")
     init = ["init", *(["--yes"] if args.yes else [])]
     for host in args.host or []:
         init += ["--host", host]
@@ -129,7 +138,7 @@ def install(args: argparse.Namespace) -> int:
     if code != 0:
         raise InstallError("the hooks were not added; fix the problem above and run this script again")
     add_command(app)
-    print("\nNext: run `flightbox on`, then restart Claude Code, Copilot CLI or VS Code.")
+    print("\nNext: run `luna-app-flightbox on`, then restart Claude Code, Copilot CLI or VS Code.")
     return 0
 
 
@@ -140,8 +149,9 @@ def uninstall(args: argparse.Namespace) -> int:
     code = run_flightbox(app if app.exists() else SOURCE, *remove)
     if code != 0:
         raise InstallError(f"stopped; the program is still in {app}")
-    if is_our_wrapper(wrapper_path()):
-        wrapper_path().unlink()
+    for path in (wrapper_path(), wrapper_path(OLD_COMMAND)):
+        if is_our_wrapper(path):
+            path.unlink()
     if app.exists():
         shutil.rmtree(app)
         print(f"Removed {app}")
@@ -149,7 +159,7 @@ def uninstall(args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Install, upgrade or remove flightbox.")
+    parser = argparse.ArgumentParser(description="Install, upgrade or remove FlightBox.")
     parser.add_argument("--host", action="append", choices=("claude", "copilot"), help="only this host; repeatable")
     parser.add_argument("--ssh-keygen", metavar="PATH", help="turn signing on with this ssh-keygen; empty for off")
     parser.add_argument("--signing-key", metavar="PATH", help="SSH private key to sign with")
@@ -161,7 +171,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.purge and not args.uninstall:
         parser.error("--purge needs --uninstall")
     if sys.version_info < MIN_PYTHON:
-        print(f"flightbox needs Python {MIN_PYTHON[0]}.{MIN_PYTHON[1]} or later.", file=sys.stderr)
+        print(f"FlightBox needs Python {MIN_PYTHON[0]}.{MIN_PYTHON[1]} or later.", file=sys.stderr)
         return 1
     try:
         return uninstall(args) if args.uninstall else install(args)

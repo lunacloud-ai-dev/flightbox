@@ -1,4 +1,4 @@
-"""Command line of flightbox.
+"""Command line of FlightBox.
 
 Recorded text is untrusted: everything printed here goes through `display`, or through `json.dumps`,
 which escapes control characters itself.
@@ -34,6 +34,7 @@ from . import (
 )
 
 MIN_PYTHON = (3, 10)
+COMMAND = "luna-app-flightbox"  # what `scripts/install.py` calls the command
 _cell = display.cell
 
 
@@ -313,7 +314,7 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     if args.json:
         _out_json(out)
         return 0 if out["ok"] else 1
-    _say(f"flightbox {__version__}, Python {out['python']}: {'OK' if out['ok'] else 'PROBLEMS FOUND'}")
+    _say(f"FlightBox {__version__}, Python {out['python']}: {'OK' if out['ok'] else 'PROBLEMS FOUND'}")
     for label, items in (("Problem", issues), ("Warning", warnings), ("Log", errors)):
         for item in items:
             _say(f"  {label}: {_cell(item)}")
@@ -679,10 +680,10 @@ def _cmd_reindex(args: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
-        prog="flightbox",
+        prog=COMMAND,
         description="A local, tamper-evident record of what AI coding agents did.",
     )
-    p.add_argument("-V", "--version", action="version", version=f"flightbox {__version__}")
+    p.add_argument("-V", "--version", action="version", version=f"FlightBox {__version__}")
     sub = p.add_subparsers(dest="cmd", metavar="command")
 
     def add(name: str, func: Any, text: str, *, as_json: bool = True) -> argparse.ArgumentParser:
@@ -829,11 +830,11 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     try:
         return int(args.func(args))
-    except BrokenPipeError:  # `flightbox timeline last | head`
+    except BrokenPipeError:  # `luna-app-flightbox timeline last | head`
         os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
         return 0
     except (bundle.BundleError, install.ApplyError, signing.SigningError, sqlite3.Error, OSError, ValueError) as exc:
-        _err(f"flightbox {args.cmd}: {_cell(exc)}")
+        _err(f"{COMMAND} {args.cmd}: {_cell(exc)}")
         return 1
     except KeyboardInterrupt:
         return 130

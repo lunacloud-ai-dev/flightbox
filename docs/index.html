@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-  flightbox project page, built on the lunacloud site kit.
+  FlightBox project page, built on the lunacloud site kit.
   It has no GitHub links while the repository is private: visitors could not open them.
   Commands come from src/flightbox/cli.py and scripts/install.py (install.py in the release zip): change them together.
   A Pages site can be public even when the repository is private.
@@ -11,7 +11,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="color-scheme" content="light dark">
 <script src="theme-init.js"></script>
-<title>flightbox: the event data recorder for AI coding sessions</title>
+<title>FlightBox: the event data recorder for AI coding sessions</title>
 <meta name="description" content="The vault for AI coding sessions: an event data recorder for what was done and what happened as a consequence. For Claude Code, Copilot CLI and VS Code.">
 <link rel="icon" href="logo.svg" type="image/svg+xml">
 <link rel="stylesheet" href="site.css">
@@ -37,7 +37,7 @@
     <div class="header-inner">
       <a class="brand" href="#top">
         <img class="brand-mark" src="logo.svg" width="28" height="28" alt="">
-        <span>flightbox</span>
+        <span>FlightBox</span>
       </a>
 
       <nav class="site-nav" aria-label="Primary">
@@ -78,7 +78,7 @@
     <div class="hero-copy">
       <p class="status-pill"><span class="tag tag-planned">Alpha</span> First version. Try it before you rely on it.</p>
       <h1 id="main-content" tabindex="-1">What was done.<br><span>What happened next.</span></h1>
-      <p class="lead">flightbox is the vault for your AI coding sessions. Like the event data recorder in a vehicle, it keeps what was done and what happened as a consequence, so you can understand the situation at hand. The record stays on your computer, and later changes to it can be detected.</p>
+      <p class="lead">FlightBox is the vault for your AI coding sessions. Like the event data recorder in a vehicle, it keeps what was done and what happened as a consequence, so you can understand the situation at hand. The record stays on your computer, and later changes to it can be detected.</p>
       <div class="actions">
         <a class="btn-primary" href="#install">Install <span aria-hidden="true">↓</span></a>
         <a class="btn-secondary" href="#how-it-works">How it works <span aria-hidden="true">↓</span></a>
@@ -93,8 +93,8 @@
     </div>
 
     <figure class="blueprint">
-      <figcaption class="blueprint-head"><span>flightbox / path of a record</span><span>Local</span></figcaption>
-      <ul class="map" role="list" aria-label="Main parts of flightbox">
+      <figcaption class="blueprint-head"><span>FlightBox / path of a record</span><span>Local</span></figcaption>
+      <ul class="map" role="list" aria-label="Main parts of FlightBox">
         <li class="cli"><a class="map-link" href="#what-is-recorded"><strong>Your AI session</strong><small>Prompts · tool calls · results · token counts</small></a></li>
         <li><a class="map-link" href="#security"><strong>Redact</strong><small>Mask secrets before saving</small></a></li>
         <li><a class="map-link" href="#how-it-works"><strong>Chain</strong><small>Link each event to the last</small></a></li>
@@ -107,7 +107,7 @@
 
   <section id="install" tabindex="-1" class="download-section">
     <h2>Install</h2>
-    <p>You need Python 3.10 or later and Git. Download the zip of the latest release from the flightbox repository and unpack it. The repository is private for now, so only people with access can download it. The installer downloads nothing and needs no administrator rights.</p>
+    <p>You need Python 3.10 or later and Git. Download the zip of the latest release from the FlightBox repository and unpack it. The repository is private for now, so only people with access can download it. The installer downloads nothing and needs no administrator rights.</p>
     <figure class="code-block copyable">
           <figcaption id="cap-install" class="code-head"><span>In the unpacked folder</span><span class="code-meta">Windows: use <code>py -3</code> instead of <code>python3</code></span></figcaption>
           <div class="code-body">
@@ -118,18 +118,18 @@
               </button>
               <span class="tip" role="status"></span>
             </span>
-            <pre role="region" aria-labelledby="cap-install" tabindex="0"><code id="code-install">python3 install.py            # copies flightbox, adds the hooks, asks about signing
-flightbox on                  # recording is off until now
-flightbox status</code></pre>
+            <pre role="region" aria-labelledby="cap-install" tabindex="0"><code id="code-install">python3 install.py                     # copies FlightBox, adds the hooks, asks about signing
+luna-app-flightbox on                  # recording is off until now
+luna-app-flightbox status</code></pre>
           </div>
         </figure>
-    <p>Restart Claude Code, Copilot CLI or VS Code afterwards. On Windows, the installer prints a line for your PowerShell profile that adds the <code>flightbox</code> command.</p>
-    <p class="note">To upgrade, download the newer zip and run its installer. To remove flightbox, run <code>python3 install.py --uninstall</code>. Your records stay unless you add <code>--purge</code>.</p>
+    <p>Restart Claude Code, Copilot CLI or VS Code afterwards. On Windows, the installer prints a line for your PowerShell profile that adds the <code>luna-app-flightbox</code> command.</p>
+    <p class="note">To upgrade, download the newer zip and run its installer. To remove FlightBox, run <code>python3 install.py --uninstall</code>. Your records stay unless you add <code>--purge</code>.</p>
   </section>
 
   <section class="band">
     <h2>A chat history is not evidence.</h2>
-    <p>Anyone can edit a log file, and nobody can tell afterwards. flightbox links every event to the one before it, so a later change breaks the chain and shows up when you verify the record.</p>
+    <p>Anyone can edit a log file, and nobody can tell afterwards. FlightBox links every event to the one before it, so a later change breaks the chain and shows up when you verify the record.</p>
   </section>
 
   <section id="features" tabindex="-1" class="section">
@@ -137,7 +137,7 @@ flightbox status</code></pre>
     <ul class="tool-grid" role="list">
       <li class="tool-card"><h3>From action to consequence</h3><p>Follow a session from prompt to reasoning, tool call, permission, result and changed files.</p></li>
       <li class="tool-card"><h3>Gaps shown as gaps</h3><p>What the AI tool does not report is recorded as missing, with the cause where known.</p></li>
-      <li class="tool-card"><h3>Permissions</h3><p>Permission requests and denials, where the AI tool reports them. flightbox only observes and never decides.</p></li>
+      <li class="tool-card"><h3>Permissions</h3><p>Permission requests and denials, where the AI tool reports them. FlightBox only observes and never decides.</p></li>
       <li class="tool-card"><h3>File changes</h3><p>A fingerprint of each file before and after the agent’s edit tools change it.</p></li>
       <li class="tool-card"><h3>Tamper-evident record</h3><p>Every event carries a hash of the one before it. One check finds edits and gaps.</p></li>
       <li class="tool-card"><h3>Redaction first</h3><p>Detected secrets are masked before anything is written to disk.</p></li>
@@ -163,10 +163,10 @@ flightbox status</code></pre>
       <summary><h2 class="summary-title">How it works</h2><span class="summary-meta">Record, anchor, verify, share</span></summary>
       <div class="details-body">
         <ol class="steps">
-          <li><strong>Turn it on.</strong> flightbox connects to your AI tool through the tool’s own hooks. It records nothing while it is off.</li>
+          <li><strong>Turn it on.</strong> FlightBox connects to your AI tool through the tool’s own hooks. It records nothing while it is off.</li>
           <li><strong>Work as usual.</strong> Each event is redacted, linked to the previous one and saved on your computer.</li>
           <li><strong>Anchor the record.</strong> A short fingerprint of the chain goes to a file or Git repository you choose. If the whole record is rewritten later, it no longer matches the anchor.</li>
-          <li><strong>Verify.</strong> <code>flightbox verify</code> recalculates the chain, compares it with your anchors and reports what does not add up.</li>
+          <li><strong>Verify.</strong> <code>luna-app-flightbox verify</code> recalculates the chain, compares it with your anchors and reports what does not add up.</li>
           <li><strong>Share what is needed.</strong> Export proof without the contents, then disclose single events if someone asks.</li>
         </ol>
       </div>
@@ -185,13 +185,13 @@ flightbox status</code></pre>
               </button>
               <span class="tip" role="status"></span>
             </span>
-            <pre role="region" aria-labelledby="cap-look" tabindex="0"><code id="code-look">flightbox flights                 # list recorded sessions
-flightbox trace last              # from prompt to consequence, gaps included
-flightbox timeline last           # the newest session, event by event
-flightbox show 42                 # one event in full
-flightbox search "migration"      # search the recorded text
-flightbox files                   # file changes, before and after
-flightbox report --last --format html -o report.html</code></pre>
+            <pre role="region" aria-labelledby="cap-look" tabindex="0"><code id="code-look">luna-app-flightbox flights                 # list recorded sessions
+luna-app-flightbox trace last              # from prompt to consequence, gaps included
+luna-app-flightbox timeline last           # the newest session, event by event
+luna-app-flightbox show 42                 # one event in full
+luna-app-flightbox search "migration"      # search the recorded text
+luna-app-flightbox files                   # file changes, before and after
+luna-app-flightbox report --last --format html -o report.html</code></pre>
           </div>
         </figure>
         <figure class="code-block copyable">
@@ -204,13 +204,13 @@ flightbox report --last --format html -o report.html</code></pre>
               </button>
               <span class="tip" role="status"></span>
             </span>
-            <pre role="region" aria-labelledby="cap-evidence" tabindex="0"><code id="code-evidence">flightbox verify                  # check the chain and the anchors
-flightbox pin last --reason "incident 42"
-flightbox anchor set --file /other/place/anchors.jsonl
-flightbox anchor now
-flightbox bundle --last --mode proof-only -o proof.zip
-flightbox disclose 42 -o event.json
-flightbox verify-disclosure proof.zip event.json</code></pre>
+            <pre role="region" aria-labelledby="cap-evidence" tabindex="0"><code id="code-evidence">luna-app-flightbox verify                  # check the chain and the anchors
+luna-app-flightbox pin last --reason "incident 42"
+luna-app-flightbox anchor set --file /other/place/anchors.jsonl
+luna-app-flightbox anchor now
+luna-app-flightbox bundle --last --mode proof-only -o proof.zip
+luna-app-flightbox disclose 42 -o event.json
+luna-app-flightbox verify-disclosure proof.zip event.json</code></pre>
           </div>
         </figure>
         <figure class="code-block copyable">
@@ -223,15 +223,15 @@ flightbox verify-disclosure proof.zip event.json</code></pre>
               </button>
               <span class="tip" role="status"></span>
             </span>
-            <pre role="region" aria-labelledby="cap-settings" tabindex="0"><code id="code-settings">flightbox off                     # pause recording
-flightbox doctor                  # check hooks, permissions and errors
-flightbox config preset minimal   # store no text
-flightbox config retention --max-mb 500 --max-days 90
-flightbox config signing          # set up signing
-flightbox prune                   # show what would be deleted</code></pre>
+            <pre role="region" aria-labelledby="cap-settings" tabindex="0"><code id="code-settings">luna-app-flightbox off                     # pause recording
+luna-app-flightbox doctor                  # check hooks, permissions and errors
+luna-app-flightbox config preset minimal   # store no text
+luna-app-flightbox config retention --max-mb 500 --max-days 90
+luna-app-flightbox config signing          # set up signing
+luna-app-flightbox prune                   # show what would be deleted</code></pre>
           </div>
         </figure>
-        <p>A recorded session is called a flight. Run <code>flightbox --help</code> for every command.</p>
+        <p>A recorded session is called a flight. Run <code>luna-app-flightbox --help</code> for every command.</p>
       </div>
     </details>
 
@@ -267,17 +267,17 @@ flightbox prune                   # show what would be deleted</code></pre>
             </tbody>
           </table>
         </div>
-        <p>What is missing is recorded as a gap. Links that flightbox can only infer are marked as inferred.</p>
+        <p>What is missing is recorded as a gap. Links that FlightBox can only infer are marked as inferred.</p>
       </div>
     </details>
 
     <details id="signing" class="doc-section">
       <summary><h2 class="summary-title">Signing</h2><span class="summary-meta">Optional, with ssh-keygen</span></summary>
       <div class="details-body">
-        <p>A signature ties an export or anchor file to your SSH key. flightbox uses <code>ssh-keygen</code> from OpenSSH 8.1 or later, so it needs no extra Python package.</p>
+        <p>A signature ties an export or anchor file to your SSH key. FlightBox uses <code>ssh-keygen</code> from OpenSSH 8.1 or later, so it needs no extra Python package.</p>
         <ul>
           <li>macOS includes it. Most Linux systems do too, but small installs and containers may not. On Windows, OpenSSH is an optional feature.</li>
-          <li>Without it, signing is off and flightbox tells you why.</li>
+          <li>Without it, signing is off and FlightBox tells you why.</li>
           <li>Recording continues either way. The hash chain and anchors do not depend on signing.</li>
         </ul>
       </div>
@@ -287,7 +287,7 @@ flightbox prune                   # show what would be deleted</code></pre>
       <summary><h2 class="summary-title">Security and privacy</h2><span class="summary-meta">Local storage, no tracking</span></summary>
       <div class="details-body">
         <ul>
-          <li>Records stay on your computer. flightbox uses the network only when you type <code>flightbox anchor push</code>.</li>
+          <li>Records stay on your computer. FlightBox uses the network only when you type <code>luna-app-flightbox anchor push</code>.</li>
           <li>Secrets are masked before saving. Masking finds known patterns and can miss some, so review an export before you share it.</li>
           <li>The records are not encrypted. Use disk encryption on your computer.</li>
           <li>A proof-only export leaves out the contents, but still shows times, repository, branch, username and computer name.</li>
@@ -312,7 +312,7 @@ flightbox prune                   # show what would be deleted</code></pre>
       <summary><h2 class="summary-title">Limits</h2><span class="summary-meta">Testing so far, and what a record can show</span></summary>
       <div class="details-body">
         <ul>
-          <li>Tamper-evident does not mean tamper-proof. flightbox can show that a record was changed; it cannot stop someone from changing or deleting it.</li>
+          <li>Tamper-evident does not mean tamper-proof. FlightBox can show that a record was changed; it cannot stop someone from changing or deleting it.</li>
           <li>Someone with full access to your computer could rebuild the whole chain. An anchor kept elsewhere is what exposes that.</li>
           <li>So far, Copilot CLI and VS Code are tested with sample data, not with the real apps. In Claude Code, only the session start, prompt and session end hooks have run in the real app.</li>
           <li>It records what the AI tool reports through its hooks. Anything the tool does not report is not in the record.</li>
@@ -357,7 +357,7 @@ SOFTWARE.</pre>
 </a>
 
 <footer class="site-footer">
-  <strong class="brand-foot"><img class="brand-mark" src="logo.svg" width="18" height="18" alt=""> flightbox</strong>
+  <strong class="brand-foot"><img class="brand-mark" src="logo.svg" width="18" height="18" alt=""> FlightBox</strong>
   <span><a href="#license">MIT licensed</a> · Developed by <a href="https://www.lunacloud.dev/">lunacloud</a></span>
   <span>Not affiliated with Anthropic, GitHub, Google or Microsoft</span>
 </footer>

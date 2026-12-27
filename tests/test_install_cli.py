@@ -121,7 +121,7 @@ class CommandTests(Case):
             f"verify-bundle {self.root}/b.zip --anchor-file {self.root}/a.jsonl": "OK",
             f"disclose 2 -o {self.root}/d.json": "Wrote",
             f"verify-disclosure {self.root}/b.zip {self.root}/d.json": "OK",
-            "report --last --days 7": "flightbox evidence report",
+            "report --last --days 7": "FlightBox evidence report",
             f"report --last --format html -o {self.root}/r.html": "Wrote",
             "config": '"enabled": true',
             "config preset minimal": "Saved",
@@ -168,7 +168,7 @@ class InstallScriptTests(Case):
 
     def test_install_upgrade_uninstall(self) -> None:
         app = self.root / ".local" / "share" / "flightbox-app"
-        command = self.root / ".local" / "bin" / "flightbox"
+        command = self.root / ".local" / "bin" / "luna-app-flightbox"
         out = self.script()
         self.assertIn("Signing:   off", out)
         self.assertIn("Recording: off", out)
@@ -186,12 +186,34 @@ class InstallScriptTests(Case):
         self.assertFalse(app.exists() or command.exists())
         self.assertNotIn("flightbox", (self.claude / "settings.json").read_text(encoding="utf-8"))
 
+    def test_upgrade_from_the_old_command(self) -> None:
+        self.script("--yes")
+        new = self.root / ".local" / "bin" / "luna-app-flightbox"
+        old = new.with_name("flightbox")
+        new.rename(old)  # what version 0.1.x left behind: same file, old name
+        for args in (["on"], ["mark", "before the rename"]):
+            subprocess.run([str(old), *args], capture_output=True, check=True)
+        hooks = (self.claude / "settings.json").read_text(encoding="utf-8")
+
+        self.assertIn("already in place", self.script("--yes"))
+        self.assertFalse(old.exists())
+        self.assertEqual((self.claude / "settings.json").read_text(encoding="utf-8"), hooks)
+        for args, expected in ((["status"], "Recording: on"), (["search", "rename"], "before the rename")):
+            done = subprocess.run([str(new), *args], capture_output=True, text=True, check=True)
+            self.assertIn(expected, done.stdout)
+
+        old.write_text("mine", encoding="utf-8")
+        self.script("--yes")
+        self.script("--uninstall")
+        self.assertFalse(new.exists())
+        self.assertEqual(old.read_text(encoding="utf-8"), "mine")
+
     def test_foreign_files_are_not_touched(self) -> None:
         other = self.root / "other"
         other.mkdir()
-        self.assertIn("not a flightbox folder", self.script("--app-dir", str(other), code=1))
+        self.assertIn("not a FlightBox folder", self.script("--app-dir", str(other), code=1))
         self.assertIn("cannot hold the files to install", self.script("--app-dir", str(ROOT / "src"), code=1))
-        command = self.root / ".local" / "bin" / "flightbox"
+        command = self.root / ".local" / "bin" / "luna-app-flightbox"
         command.parent.mkdir(parents=True)
         command.write_text("mine", encoding="utf-8")
         self.assertIn("left alone", self.script("--yes"))

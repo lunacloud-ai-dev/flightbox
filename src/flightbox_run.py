@@ -1,4 +1,4 @@
-"""Start flightbox: `<python> -I /path/to/flightbox_run.py <command>`.
+"""Start FlightBox: `<python> -I /path/to/flightbox_run.py <command>`.
 
 Hooks run with the current folder set to whatever project the agent has open. `python -m flightbox`
 would put that folder first on the import path, so a repository holding a file named `json.py` could
@@ -9,7 +9,7 @@ the user site folder; this file then adds only its own folder. It refuses to run
 import sys
 
 if not sys.flags.isolated:
-    sys.stderr.write("flightbox: start this file with `python -I` (isolated mode)\n")
+    sys.stderr.write("FlightBox: start this file with `python -I` (isolated mode)\n")
     raise SystemExit(0 if "hook" in sys.argv[1:2] else 2)
 
 import os

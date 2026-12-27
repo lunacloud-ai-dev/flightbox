@@ -1,4 +1,4 @@
-"""User-owned configuration, data paths, and diagnostics for flightbox."""
+"""User-owned configuration, data paths, and diagnostics for FlightBox."""
 
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
 
 
 def data_dir() -> Path:
-    """Return the user data directory for flightbox."""
+    """Return the user data directory for FlightBox."""
     override = os.environ.get("FLIGHTBOX_HOME")
     if override:
         return Path(override).expanduser()

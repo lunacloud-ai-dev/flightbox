@@ -1,6 +1,6 @@
 name: Platforms
 
-# The tests on the other systems flightbox supports, and on the oldest Python. ci.yml runs them on
+# The tests on the other systems FlightBox supports, and on the oldest Python. ci.yml runs them on
 # Linux with the newest one.
 on:
   pull_request:

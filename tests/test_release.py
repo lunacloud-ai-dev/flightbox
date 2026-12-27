@@ -57,7 +57,7 @@ class ReleaseTests(Case):
             self.assertIn(version, (folder / "README.txt").read_text(encoding="utf-8"))
             self.run_python(str(folder / "install.py"), "--yes", "--app-dir", str(app))
             shutil.rmtree(folder)  # the installed copy must not need it
-            self.assertIn(f"flightbox {version}", self.run_python("-I", str(app / "flightbox_run.py"), "--version"))
+            self.assertIn(f"FlightBox {version}", self.run_python("-I", str(app / "flightbox_run.py"), "--version"))
             self.assertIn("Claude Code: installed", self.run_python("-I", str(app / "flightbox_run.py"), "status"))
             if version == "0.1.0":
                 self.run_python("-I", str(app / "flightbox_run.py"), "on")

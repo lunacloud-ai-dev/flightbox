@@ -4,7 +4,7 @@ Guidance for Claude Code in this repository.
 
 ## What this is
 
-flightbox: Local, tamper-evident record of what AI coding agents did, for Claude Code, Copilot CLI and VS Code
+FlightBox: Local, tamper-evident record of what AI coding agents did, for Claude Code, Copilot CLI and VS Code
 
 ## Commands
 

@@ -1,4 +1,4 @@
-# flightbox
+# FlightBox
 
 [![CI](https://github.com/lunacloud-ai-dev/flightbox/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/lunacloud-ai-dev/flightbox/actions/workflows/ci.yml?query=branch%3Amain)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)](pyproject.toml)
@@ -9,7 +9,7 @@
 
 [Project website](https://lunacloud-ai-dev.github.io/flightbox/) · [Changelog](CHANGELOG.md) · [Security](private_docs/security.md)
 
-The vault for your AI coding sessions. Like the event data recorder in a vehicle, flightbox keeps what was done and what happened as a consequence, so you can understand the situation at hand. It is lightweight and tamper-evident, keeps its records on your own computer, and works with **Claude Code**, **Copilot CLI** and **VS Code**.
+The vault for your AI coding sessions. Like the event data recorder in a vehicle, FlightBox keeps what was done and what happened as a consequence, so you can understand the situation at hand. It is lightweight and tamper-evident, keeps its records on your own computer, and works with **Claude Code**, **Copilot CLI** and **VS Code**.
 
 > **Status:** alpha, first version (0.1.x). See [Limits](#limits) for what has been tested.
 
@@ -18,16 +18,16 @@ The vault for your AI coding sessions. Like the event data recorder in a vehicle
 Download `flightbox-<version>.zip` from the [latest release](https://github.com/lunacloud-ai-dev/flightbox/releases/latest) and unpack it. While the repository is private, you need access to it. Then, in the unpacked folder:
 
 ```sh
-python3 install.py            # copies flightbox, adds the hooks, asks about signing
-flightbox on                  # recording is off until now
-flightbox status
+python3 install.py                     # copies FlightBox, adds the hooks, asks about signing
+luna-app-flightbox on                  # recording is off until now
+luna-app-flightbox status
 ```
 
 Restart Claude Code, Copilot CLI or VS Code, work as usual, then:
 
 ```sh
-flightbox trace last          # from prompt to consequence, step by step
-flightbox verify              # check that nothing was changed
+luna-app-flightbox trace last          # from prompt to consequence, step by step
+luna-app-flightbox verify              # check that nothing was changed
 ```
 
 ## Install
@@ -48,40 +48,41 @@ python3 install.py --uninstall      # remove the program and hooks, keep the rec
 python3 install.py --uninstall --purge    # also delete every record
 ```
 
-- **Upgrade:** download and unpack the newer zip, then run its `install.py`. Your records and settings stay.
+- **Upgrade:** download and unpack the newer zip, then run its `install.py`. Your records and settings stay, and so does recording if it was on.
+- **From 0.1.x:** the command was called `flightbox`. The installer replaces it with `luna-app-flightbox` on Linux and macOS. On Windows, replace the line in your PowerShell profile with the new one it prints.
 - **Check the download:** the SHA-256 of the zip is in the release notes. Compare it with `sha256sum` (Linux), `shasum -a 256` (macOS) or `Get-FileHash` (PowerShell).
-- **From a clone:** run `python3 scripts/install.py` with the same options, and again after `git pull` to upgrade. `flightbox --version` then shows `0.0.0+source`.
+- **From a clone:** run `python3 scripts/install.py` with the same options, and again after `git pull` to upgrade. `luna-app-flightbox --version` then shows `0.0.0+source`.
 
-On Linux and macOS the command goes to `~/.local/bin/flightbox`. On Windows the installer prints a line for your PowerShell profile that adds it.
+On Linux and macOS the command goes to `~/.local/bin/luna-app-flightbox`. On Windows the installer prints a line for your PowerShell profile that adds it.
 
 ## Use
 
-A recorded session is called a **flight**. Run `flightbox --help` for every command.
+A recorded session is called a **flight**. Run `luna-app-flightbox --help` for every command.
 
 ### Look at a session
 
 ```sh
-flightbox flights                 # list recorded sessions
-flightbox trace last              # from prompt to reasoning, tool call, permission, result and files
-flightbox timeline last           # the newest session, event by event
-flightbox show 42                 # one event in full
-flightbox search "migration"      # search the recorded text
-flightbox files                   # file changes, with SHA-256 before and after
-flightbox mark "Checked the failed deploy" --severity incident
-flightbox report --last --format html -o report.html
+luna-app-flightbox flights                 # list recorded sessions
+luna-app-flightbox trace last              # from prompt to reasoning, tool call, permission, result and files
+luna-app-flightbox timeline last           # the newest session, event by event
+luna-app-flightbox show 42                 # one event in full
+luna-app-flightbox search "migration"      # search the recorded text
+luna-app-flightbox files                   # file changes, with SHA-256 before and after
+luna-app-flightbox mark "Checked the failed deploy" --severity incident
+luna-app-flightbox report --last --format html -o report.html
 ```
 
 ### Keep and share evidence
 
 ```sh
-flightbox verify                                         # check the chain and the anchors
-flightbox pin last --reason "incident 42"                # keep it when old records are deleted
-flightbox anchor set --file /other/place/anchors.jsonl   # or --git PATH-TO-A-CLONE
-flightbox anchor now
-flightbox bundle --last --mode proof-only -o proof.zip   # leaves out all content
-flightbox verify-bundle proof.zip
-flightbox disclose 42 -o event.json                      # reveal one event later
-flightbox verify-disclosure proof.zip event.json
+luna-app-flightbox verify                                         # check the chain and the anchors
+luna-app-flightbox pin last --reason "incident 42"                # keep it when old records are deleted
+luna-app-flightbox anchor set --file /other/place/anchors.jsonl   # or --git PATH-TO-A-CLONE
+luna-app-flightbox anchor now
+luna-app-flightbox bundle --last --mode proof-only -o proof.zip   # leaves out all content
+luna-app-flightbox verify-bundle proof.zip
+luna-app-flightbox disclose 42 -o event.json                      # reveal one event later
+luna-app-flightbox verify-disclosure proof.zip event.json
 ```
 
 A bundle on its own only shows that it is consistent. To show who made it or when, compare it with an anchor kept elsewhere (`--anchor-file`) or require a signature you trust (`--allowed-signers` with `--require-signature`).
@@ -89,14 +90,14 @@ A bundle on its own only shows that it is consistent. To show who made it or whe
 ### Settings and upkeep
 
 ```sh
-flightbox off                             # pause recording
-flightbox doctor                          # check hooks, file permissions and errors
-flightbox config                          # show the settings
-flightbox config preset minimal           # store no text
-flightbox config retention --max-mb 500 --max-days 90
-flightbox config signing                  # set up signing
-flightbox config fail-closed on           # block actions that cannot be recorded
-flightbox prune                           # show what would be deleted; --yes deletes
+luna-app-flightbox off                             # pause recording
+luna-app-flightbox doctor                          # check hooks, file permissions and errors
+luna-app-flightbox config                          # show the settings
+luna-app-flightbox config preset minimal           # store no text
+luna-app-flightbox config retention --max-mb 500 --max-days 90
+luna-app-flightbox config signing                  # set up signing
+luna-app-flightbox config fail-closed on           # block actions that cannot be recorded
+luna-app-flightbox prune                           # show what would be deleted; --yes deletes
 ```
 
 ## What it records
@@ -123,11 +124,11 @@ Copilot CLI and VS Code's Copilot agent send the same data, so both are recorded
 | Permission denials | Yes | From the session file | No |
 | Permission approvals | No; only inferred when the tool runs | From the session file | No |
 
-What is missing is recorded as a **gap**, with its cause where known, and shown in `status`, `trace`, reports and exports. Links that flightbox can only infer are marked as inferred. Permission hooks only observe; they never decide.
+What is missing is recorded as a **gap**, with its cause where known, and shown in `status`, `trace`, reports and exports. Links that FlightBox can only infer are marked as inferred. Permission hooks only observe; they never decide.
 
 ## Security and privacy
 
-- Records stay on your computer. Only `flightbox anchor push` uses the network, when you type it.
+- Records stay on your computer. Only `luna-app-flightbox anchor push` uses the network, when you type it.
 - Secrets are masked before anything is saved. Redaction finds known patterns and can miss some, so review an export before you share it.
 - The records are not encrypted. Use disk encryption.
 - `proof-only` exports still show times, repository, branch, username and computer name.
@@ -139,7 +140,7 @@ Details and tests: [private_docs/security.md](private_docs/security.md).
 ## Limits
 
 - Copilot CLI and VS Code are tested with sample data, not with the real apps. In Claude Code, only the session start, prompt and session end hooks have run in the real app.
-- Tamper-evident does not mean tamper-proof: flightbox can show that a record was changed, not prevent it.
+- Tamper-evident does not mean tamper-proof: FlightBox can show that a record was changed, not prevent it.
 - Someone with full access to your computer could rebuild the whole chain. An anchor kept elsewhere is what exposes that.
 - Recorded reasoning is what the AI tool gives. It does not prove why the agent acted.
 - It records only what the AI tool reports. By default, a recording error does not stop your work; it is logged and marked as a gap.

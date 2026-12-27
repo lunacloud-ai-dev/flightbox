@@ -160,7 +160,7 @@ def render_markdown(
 ) -> str:
     """Render a Markdown report for the given `events` and custody `meta`."""
     sections = _collect_sections(events)
-    lines = ["# flightbox evidence report", "", f"> {display.UNTRUSTED_NOTE}", ""]
+    lines = ["# FlightBox evidence report", "", f"> {display.UNTRUSTED_NOTE}", ""]
 
     lines.append("## Chain of Custody & Verification")
     lines.append("")
@@ -374,13 +374,13 @@ def render_html(
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>flightbox Report</title>
+<title>FlightBox Report</title>
 <style>{_HTML_CSS}</style>
 </head>
 <body>
 <main>
   <section class="card">
-    <h1>flightbox evidence report <span class="badge {badge_cls}">{_esc(badge_txt)}</span> {mode_badge}</h1>
+    <h1>FlightBox evidence report <span class="badge {badge_cls}">{_esc(badge_txt)}</span> {mode_badge}</h1>
     <p>{_esc(display.UNTRUSTED_NOTE)}</p>
     <div class="meta">{meta_html}</div>
   </section>

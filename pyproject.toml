@@ -1,4 +1,4 @@
-# Settings for the development tools only. flightbox is installed with scripts/install.py, not pip.
+# Settings for the development tools only. FlightBox is installed with scripts/install.py, not pip.
 [tool.ruff]
 line-length = 120
 target-version = "py310"
