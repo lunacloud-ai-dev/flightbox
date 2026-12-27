@@ -28,3 +28,4 @@ Versions follow [Semantic Versioning](https://semver.org/). Releases are tagged 
 - Every merge to `main` publishes a release with one zip: the program, `install.py`, a short guide and the license.
 - `install.py` installs, upgrades and removes FlightBox, from the release zip or from a clone. Recording is off until `luna-app-flightbox on`.
 - Parts of the code come from PromptSuite's flightlog (MIT, Emre Kaplan), changed and hardened.
+- Website: the footer now has the lunacloud copyright, license, trademark and AI output notes, and a contact address.
