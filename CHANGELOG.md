@@ -4,6 +4,8 @@ Versions follow [Semantic Versioning](https://semver.org/). Releases are tagged 
 
 ## Unreleased
 
+- Experimental support for Google Antigravity, added only with `install.py --host antigravity`. Built from its
+  documentation and tested with sample data, not yet on a real install.
 - Finished record files are packed into one zip per month, `segments/YYYY-MM.zip`, which any zip tool opens. The file
   being written stays plain. Each copy is checked before its original is deleted, and existing records are packed step
   by step. `pack` does it at once. FlightBox 0.2.x and older cannot read the zips.

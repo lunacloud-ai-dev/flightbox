@@ -138,7 +138,7 @@ def install(args: argparse.Namespace) -> int:
     if code != 0:
         raise InstallError("the hooks were not added; fix the problem above and run this script again")
     add_command(app)
-    print("\nNext: run `luna-app-flightbox on`, then restart Claude Code, Copilot CLI or VS Code.")
+    print("\nNext: run `luna-app-flightbox on`, then restart the AI tools you use.")
     return 0
 
 
@@ -160,7 +160,12 @@ def uninstall(args: argparse.Namespace) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Install, upgrade or remove FlightBox.")
-    parser.add_argument("--host", action="append", choices=("claude", "copilot"), help="only this host; repeatable")
+    parser.add_argument(
+        "--host",
+        action="append",
+        choices=("claude", "copilot", "antigravity"),
+        help="only this host; repeatable. antigravity is added only when named",
+    )
     parser.add_argument("--ssh-keygen", metavar="PATH", help="turn signing on with this ssh-keygen; empty for off")
     parser.add_argument("--signing-key", metavar="PATH", help="SSH private key to sign with")
     parser.add_argument("--app-dir", metavar="FOLDER", default=str(default_app_dir()), help="default: %(default)s")

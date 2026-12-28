@@ -123,7 +123,7 @@ def _set_up_signing(cfg: dict[str, Any], tool: str | None, key: str | None, *, a
 
 
 def _hosts(args: argparse.Namespace) -> list[str]:
-    return args.host or list(install.HOST_LABELS)
+    return args.host or install.wanted_hosts()
 
 
 def _cmd_init(args: argparse.Namespace) -> int:
@@ -241,7 +241,9 @@ def _cmd_status(args: argparse.Namespace) -> int:
     if s["enabled"] and not s["signing"]["on"]:
         _say("           Warning: records are hash-chained but not signed.")
     for host, info in s["hooks"].items():
-        _say(f"Hooks:     {install.HOST_LABELS[host]}: {info['status']}")
+        optional = host in install.OPT_IN_HOSTS and host not in install.wanted_hosts()
+        status = "not added (`init --host antigravity` adds them)" if optional else info["status"]
+        _say(f"Hooks:     {install.HOST_LABELS[host]}: {status}")
     if s["hooks"]["claude"]["status"] == "installed" and s["newer_hooks_missing"]:
         _say(
             f"           Not used, because your Claude Code is older or was not found: {', '.join(s['newer_hooks_missing'])}"
@@ -287,9 +289,9 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
         issues.append(f"Python {MIN_PYTHON[0]}.{MIN_PYTHON[1]} or later is needed")
     hooks = install.hook_status()
     for host, info in hooks.items():
-        if info["status"].startswith("error"):
+        if info["status"].startswith("error") and host in install.wanted_hosts():
             issues.append(f"{install.HOST_LABELS[host]}: {info['status']}")
-        elif info["status"] != "installed":
+        elif info["status"] != "installed" and host in install.wanted_hosts():
             warnings.append(f"{install.HOST_LABELS[host]}: hooks {info['status']}")
     for path in launcher.missing_files(*(info["path"] for info in hooks.values())):
         issues.append(f"a hook starts a file that no longer exists: {path}. Run the install script again")

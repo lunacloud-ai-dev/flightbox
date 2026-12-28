@@ -136,6 +136,38 @@ def parse_claude(entry: dict[str, Any]) -> list[Reply]:
     return [reply]
 
 
+def parse_antigravity(entry: dict[str, Any]) -> list[Reply]:
+    """Antigravity's conversation log: one step per line.
+
+    Google does not document it. Field names come from third-party readers of the files and have not
+    been checked against a real install.
+    """
+    if entry.get("type") != "PLANNER_RESPONSE" or entry.get("status") == "RUNNING":
+        return []
+    requests = entry.get("tool_calls")
+    calls = [_dict(r) for r in requests] if isinstance(requests, list) else []
+    reasoning = _str(entry.get("thinking"))
+    return [
+        Reply(
+            key=f"step:{entry.get('step_index')}",
+            ts=_str(entry.get("created_at")),
+            model=_str(entry.get("model")),
+            texts=[entry["content"]] if _str(entry.get("content")) else [],
+            tools=[c["name"] for c in calls if _str(c.get("name"))],
+            reasoning=[reasoning] if reasoning else [],
+            reasoning_form="not reported" if reasoning else None,
+            tokens=_tokens(
+                entry,
+                {
+                    "input_tokens": "input_tokens",
+                    "output_tokens": "output_tokens",
+                    "cache_read_tokens": "cache_read_tokens",
+                },
+            ),
+        )
+    ]
+
+
 # `permission.completed` result -> decision. Kinds that are not listed are stored as `host_label` only.
 _COPILOT_DECISIONS = {
     "approved": "allowed",

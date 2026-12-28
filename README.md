@@ -44,6 +44,7 @@ The installer copies the program to your user data folder and adds hooks to the 
 python3 install.py                  # install or upgrade
 python3 install.py --yes            # ask nothing
 python3 install.py --host claude    # Claude Code only (copilot: Copilot CLI and VS Code)
+python3 install.py --host antigravity    # Google Antigravity, experimental
 python3 install.py --uninstall      # remove the program and hooks, keep the records
 python3 install.py --uninstall --purge    # also delete every record
 ```
@@ -52,6 +53,21 @@ python3 install.py --uninstall --purge    # also delete every record
 - **From 0.1.x:** the command was called `flightbox`. The installer replaces it with `luna-app-flightbox` on Linux and macOS. On Windows, replace the line in your PowerShell profile with the new one it prints.
 - **Check the download:** the SHA-256 of the zip is in the release notes. Compare it with `sha256sum` (Linux), `shasum -a 256` (macOS) or `Get-FileHash` (PowerShell).
 - **From a clone:** run `python3 scripts/install.py` with the same options, and again after `git pull` to upgrade. `luna-app-flightbox --version` then shows `0.0.0+source`.
+
+### Google Antigravity (experimental)
+
+> **Not yet tried on a real install.** It is built from [Google's hook documentation](https://antigravity.google/docs/hooks) and third-party reports, and tested with sample data. It is added only when you name it.
+
+```sh
+python3 install.py --host antigravity    # adds hooks to ~/.gemini/config/hooks.json
+luna-app-flightbox on                    # if recording is off
+```
+
+- Restart Antigravity, then give the agent a small task that runs a command. If the tool call is refused, remove the hooks with `luna-app-flightbox uninstall --host antigravity`.
+- Recorded: prompts, tool calls with parameters and results, the model name, and from Antigravity's session log the replies, reasoning and token counts.
+- Not provided by Antigravity: permission requests and decisions, tool duration, session start and end. These show as gaps.
+- There is no prompt event, so prompts are read from each hook's latest input. The same text sent twice without the turn ending is recorded once.
+- On Windows the installer refuses folders with spaces or symbols in their path.
 
 On Linux and macOS the command goes to `~/.local/bin/luna-app-flightbox`. On Windows the installer prints a line for your PowerShell profile that adds it.
 
@@ -157,7 +173,7 @@ Details and tests: [private_docs/security.md](private_docs/security.md).
 
 ## Roadmap
 
-- **Next version (planned):** Google Antigravity.
+- **Next version:** Google Antigravity. Experimental until it has run on a real install.
 
 ## Repository layout
 

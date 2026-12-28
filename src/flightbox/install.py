@@ -54,7 +54,13 @@ COPILOT_EVENTS = (
     "sessionEnd",
     "errorOccurred",
 )
-HOST_LABELS = {"claude": "Claude Code", "copilot": "Copilot CLI and VS Code"}
+# Antigravity's file maps a name of our choice to the hooks. Tool events take matcher groups.
+ANTIGRAVITY_EVENTS = ("PreInvocation", "PreToolUse", "PostToolUse", "Stop")
+_ANTIGRAVITY_TOOL_EVENTS = ("PreToolUse", "PostToolUse")
+_ANTIGRAVITY_NAME = "flightbox"
+HOST_LABELS = {"claude": "Claude Code", "copilot": "Copilot CLI and VS Code", "antigravity": "Google Antigravity"}
+# Added only when asked for: not yet tried on a real install.
+OPT_IN_HOSTS = ("antigravity",)
 _TIMEOUT_S = 15
 
 
@@ -65,6 +71,8 @@ class ApplyError(Exception):
 def settings_path(host: str) -> str:
     if host == "claude":
         return os.path.join(hosts.claude_root(), "settings.json")
+    if host == "antigravity":
+        return os.path.join(hosts.antigravity_root(), "config", "hooks.json")
     return os.path.join(hosts.copilot_root(), "hooks", "flightbox.json")
 
 
@@ -135,6 +143,11 @@ def _wanted(host: str, newer: tuple[str, ...] = ()) -> dict[str, dict[str, Any]]
     """Event name -> the exact hook entry this installation needs."""
     if host == "claude":
         return {ev: launcher.claude_hook_entry(_TIMEOUT_S) for ev in (*CLAUDE_EVENTS, *newer)}
+    if host == "antigravity":
+        try:
+            return {ev: launcher.antigravity_hook_entry(ev, _TIMEOUT_S) for ev in ANTIGRAVITY_EVENTS}
+        except ValueError as exc:
+            raise ApplyError(str(exc)) from None
     return {ev: launcher.copilot_hook_entry(ev, _TIMEOUT_S) for ev in COPILOT_EVENTS}
 
 
@@ -150,7 +163,12 @@ def _entries(hooks: Any, event: str) -> list[Any]:
 
 def missing_events(host: str, newer: tuple[str, ...] = ()) -> list[str]:
     """Events without our current hook; a hook that points to an old folder counts as missing."""
-    hooks = (_read_json(settings_path(host)) or {}).get("hooks")
+    data = _read_json(settings_path(host)) or {}
+    hooks = data.get("hooks")
+    if host == "antigravity":
+        hooks = data.get(_ANTIGRAVITY_NAME)
+        if isinstance(hooks, dict) and hooks.get("enabled") is False:
+            hooks = None
     return [ev for ev, entry in _wanted(host, newer).items() if entry not in _entries(hooks, ev)]
 
 
@@ -194,12 +212,65 @@ def _strip(hooks: dict[str, Any], host: str) -> list[str]:
     return removed
 
 
+def wanted_hosts() -> list[str]:
+    """The hosts that commands act on when none is named: the usual ones, and opt-in ones in use."""
+
+    def in_use(host: str) -> bool:
+        try:
+            with open(settings_path(host), encoding="utf-8", errors="replace") as fh:
+                return launcher.RUNNER in fh.read()
+        except OSError:
+            return False
+
+    return [host for host in HOST_LABELS if host not in OPT_IN_HOSTS or in_use(host)]
+
+
+def _is_our_antigravity_block(block: Any) -> bool:
+    """True if every hook under our name starts FlightBox, so replacing it loses nothing."""
+    if not isinstance(block, dict):
+        return False
+    found = [h for event in ANTIGRAVITY_EVENTS for h in _entries(block, event)]
+    return (
+        set(block) <= {*ANTIGRAVITY_EVENTS, "enabled"}
+        and bool(found)
+        and all(launcher.is_ours(h, "antigravity") for h in found)
+    )
+
+
+def _add_antigravity() -> str | None:
+    target = settings_path("antigravity")
+    data = _read_json(target) or {}
+    if _ANTIGRAVITY_NAME in data and not _is_our_antigravity_block(data[_ANTIGRAVITY_NAME]):
+        raise ApplyError(f"{target}: the hook named {_ANTIGRAVITY_NAME!r} is not FlightBox's alone; edit it by hand")
+    data[_ANTIGRAVITY_NAME] = {
+        event: [{"matcher": "*", "hooks": [entry]}] if event in _ANTIGRAVITY_TOOL_EVENTS else [entry]
+        for event, entry in _wanted("antigravity").items()
+    }
+    return _write_json(target, data)
+
+
+def _remove_antigravity() -> tuple[list[str], str | None]:
+    target = settings_path("antigravity")
+    data = _read_json(target) or {}
+    block = data.get(_ANTIGRAVITY_NAME)
+    if not _is_our_antigravity_block(block):
+        return [], None
+    removed = [event for event in ANTIGRAVITY_EVENTS if event in data[_ANTIGRAVITY_NAME]]
+    del data[_ANTIGRAVITY_NAME]
+    if not data:
+        os.unlink(target)  # the file was ours alone
+        return removed, None
+    return removed, _write_json(target, data)
+
+
 def add_hooks(host: str) -> tuple[list[str], str | None]:
     """Add or update our hooks for `host`. Returns `(events changed, backup path)`."""
     newer = supported_newer_events() if host == "claude" else ()
     changed = missing_events(host, newer)
     if not changed:
         return [], None
+    if host == "antigravity":
+        return changed, _add_antigravity()
     target = settings_path(host)
     data = _read_json(target) or ({} if host == "claude" else {"version": 1})
     hooks = _hooks_object(data, target)
@@ -214,6 +285,8 @@ def add_hooks(host: str) -> tuple[list[str], str | None]:
 
 def remove_hooks(host: str) -> tuple[list[str], str | None]:
     """Remove only our hooks for `host`. Returns `(events changed, backup path)`."""
+    if host == "antigravity":
+        return _remove_antigravity()
     target = settings_path(host)
     data = _read_json(target)
     if data is None or not isinstance(data.get("hooks"), dict):
@@ -233,12 +306,12 @@ def hook_status() -> dict[str, dict[str, Any]]:
     """Per host: the settings file and whether our hooks are in it."""
     out: dict[str, dict[str, Any]] = {}
     for host in HOST_LABELS:
-        total = len(_wanted(host))
         try:
+            total = len(_wanted(host))
             missing = missing_events(host)
             status = "installed" if not missing else "not installed" if len(missing) == total else "partial"
         except ApplyError as exc:
-            missing, status = list(_wanted(host)), f"error ({exc})"
+            missing, status = [], f"error ({exc})"
         out[host] = {"path": settings_path(host), "status": status, "missing": missing}
     return out
 
@@ -249,7 +322,7 @@ def mode_warnings() -> list[str]:
         return []
     code = Path(launcher.runner_path()).parent
     found = []
-    for path in (*(Path(settings_path(h)) for h in HOST_LABELS), code, code / launcher.RUNNER, code / "flightbox"):
+    for path in (*(Path(settings_path(h)) for h in wanted_hosts()), code, code / launcher.RUNNER, code / "flightbox"):
         for item in (path, path.parent):
             if item.exists() and item.stat().st_mode & 0o022:
                 found.append(

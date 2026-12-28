@@ -12,6 +12,7 @@ import os
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from . import transcripts
@@ -21,6 +22,7 @@ KINDS = {
     "sessionstart": "session_start",
     "userpromptsubmit": "user_prompt",
     "userpromptsubmitted": "user_prompt",
+    "preinvocation": "model_call",  # Antigravity: before each call to the model
     "pretooluse": "tool_pre",
     "posttooluse": "tool_post",
     "posttoolusefailure": "tool_error",
@@ -41,9 +43,10 @@ WRITE_TOOLS = frozenset(
         "write", "edit", "multiedit", "notebookedit",  # Claude Code
         "create", "str_replace_editor", "write_file",  # Copilot CLI
         "create_file", "replace_string_in_file", "insert_edit_into_file", "edit_notebook_file",  # VS Code
+        "write_to_file", "edit_file", "replace_file_content", "multi_replace_file_content",  # Antigravity
     }
 )  # fmt: skip
-_PATH_KEYS = ("file_path", "path", "filePath", "notebook_path")
+_PATH_KEYS = ("file_path", "path", "filePath", "notebook_path", "Path", "TargetFile")
 _FLIGHT_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
 _RESERVED_FLIGHTS = {"system", "manual", "last"}
 
@@ -71,6 +74,9 @@ class Event:
     permission_mode: str | None = None
     duration_ms: int | None = None
     transcript: str | None = None
+    model: str | None = None
+    parent_flight: str | None = None  # the conversation that started this one
+    idle: bool = True  # false: the host says background work goes on after this stop
 
     @property
     def file_path(self) -> str | None:
@@ -185,6 +191,71 @@ def parse_copilot(payload: dict[str, Any], hint: str | None) -> Event | None:
     return event
 
 
+def antigravity_root() -> str:
+    return os.path.expanduser("~/.gemini")
+
+
+def antigravity_transcript(raw: Any) -> str | None:
+    """A conversation log under Antigravity's folder; the unshortened copy if there is one."""
+    main = transcripts.allowed_path(raw, antigravity_root())
+    if main is None or ".system_generated" not in Path(main).parts:
+        return None
+    full = str(Path(main).with_name("transcript_full.jsonl"))
+    return transcripts.allowed_path(full, antigravity_root()) or main
+
+
+def parse_antigravity(payload: dict[str, Any], hint: str | None) -> Event | None:
+    """Antigravity app, CLI (`agy`) and IDE.
+
+    Fields from Google's hook documentation, read on 2026-12-28 (link in ADR 0013). Not tried on a real install.
+    The payload may not name its event, so the hook command does. There is no prompt event: every
+    payload carries the latest user input, and the recorder notices when it changes.
+    """
+    name = str(hint or payload.get("hookEventName") or "")
+    kind = KINDS.get(name.lower())
+    if kind not in ("model_call", "tool_pre", "tool_post", "turn_stop"):
+        return None
+    flight = safe_flight_id(payload.get("conversationId"), "antigravity")
+    call = payload.get("toolCall")
+    call = call if isinstance(call, dict) else {}
+    step = payload.get("stepIdx")
+    step_id = f"{flight[:40]}:step-{step}" if isinstance(step, int) else ""
+    error = payload.get("error")
+    if isinstance(error, dict):
+        error = error.get("message") or json.dumps(error)
+    error = _text(error)
+    failed = bool(error) and kind in ("tool_post", "turn_stop")
+    if failed:
+        kind = "tool_error" if kind == "tool_post" else "turn_error"
+    output = payload.get("result")
+    if output is None and kind == "tool_error":
+        output = error
+    workspaces = payload.get("workspacePaths")
+    first = workspaces[0] if isinstance(workspaces, list) and workspaces else None
+    root = payload.get("rootConversationId")
+    parent = safe_flight_id(root, "antigravity") if root else None
+    return Event(
+        kind=kind,
+        client="antigravity",
+        name=name,
+        flight_id=flight,
+        payload=payload,
+        cwd=_text(payload.get("cwd")) or _text(first),
+        prompt=_text(payload.get("lastUserInput")) or "",
+        tool_name=str(call.get("name") or ""),
+        tool_input=_tool_input(call.get("args")),
+        tool_output=output,
+        tool_use_id=str(call.get("id") or "") or step_id,
+        failed=failed,
+        error_type=error,
+        reason=_text(payload.get("terminationReason")),
+        transcript=antigravity_transcript(payload.get("transcriptPath")),
+        model=_text(payload.get("modelName")),
+        parent_flight=parent if parent != flight else None,
+        idle=payload.get("fullyIdle") is not False,
+    )
+
+
 @dataclass(frozen=True)
 class Host:
     parse: Callable[[dict[str, Any], str | None], Event | None]
@@ -194,6 +265,7 @@ class Host:
 HOSTS: dict[str, Host] = {
     "claude": Host(parse_claude, transcripts.parse_claude),
     "copilot": Host(parse_copilot, transcripts.parse_copilot),
+    "antigravity": Host(parse_antigravity, transcripts.parse_antigravity),
 }
 
 
@@ -226,6 +298,20 @@ _COVERAGE: dict[str, dict[str, str]] = {
         "permission approvals": _FROM_TRANSCRIPT,
         "answers to the agent's questions": "recorded, in the result of the question tool",
     },
+    "antigravity": {
+        "prompts": "recorded from the latest input in each hook; the same text sent twice can be missed",
+        "tool calls, parameters and results": "recorded; results only if the host sends them",
+        "tool duration": _NO,
+        "replies": _FROM_TRANSCRIPT,
+        "tokens": _FROM_TRANSCRIPT,
+        "reasoning": _FROM_TRANSCRIPT,
+        "permission mode": _NO,
+        "permission requests": _NO,
+        "permission denials": _NO,
+        "permission approvals": _NO,
+        "session start and end": _NO,
+        "answers to the agent's questions": "recorded if the question tool's result is sent",
+    },
     "vscode-local": {
         "prompts": "recorded",
         "tool calls, parameters and results": "recorded",
@@ -256,6 +342,8 @@ def coverage(client: str, missing_hooks: list[str]) -> tuple[dict[str, str], lis
 
 def deny_response(host: str, kind: str, message: str) -> dict[str, Any] | None:
     """What to print to stop the action when recording failed and `fail-closed` is on."""
+    if host == "antigravity":
+        return {"decision": "deny", "reason": message} if kind == "tool_pre" else None
     if kind == "tool_pre":
         decision = {"permissionDecision": "deny", "permissionDecisionReason": message}
         nested = {"hookSpecificOutput": {"hookEventName": "PreToolUse", **decision}}

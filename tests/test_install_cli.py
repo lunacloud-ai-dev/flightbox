@@ -35,7 +35,7 @@ class HookSettingsTests(Case):
         self.assertEqual(len(after["hooks"]["PreToolUse"]), 2)
         self.assertEqual(len(list(path.parent.glob("*.bak-*"))), 1)
         self.assertIn("already in place", self.ok("init"))
-        self.assertEqual({v["status"] for v in install.hook_status().values()}, {"installed"})
+        self.assertEqual({install.hook_status()[h]["status"] for h in install.wanted_hosts()}, {"installed"})
 
         self.ok("uninstall")
         self.assertEqual(json.loads(path.read_text(encoding="utf-8")), before)
@@ -43,15 +43,15 @@ class HookSettingsTests(Case):
 
     def test_hooks_of_an_old_folder_are_replaced_not_doubled(self) -> None:
         self.ok("init")
-        for host in install.HOST_LABELS:
+        for host in install.wanted_hosts():
             path = Path(install.settings_path(host))
             path.write_text(
                 path.read_text(encoding="utf-8").replace("flightbox_run.py", "old/flightbox_run.py"), encoding="utf-8"
             )
-        self.assertEqual({v["status"] for v in install.hook_status().values()}, {"not installed"})
+        self.assertEqual({install.hook_status()[h]["status"] for h in install.wanted_hosts()}, {"not installed"})
         self.assertIn("no longer exists", self.cli("doctor")[1])
         self.ok("init")
-        for host in install.HOST_LABELS:
+        for host in install.wanted_hosts():
             text = Path(install.settings_path(host)).read_text(encoding="utf-8")
             self.assertNotIn("old/", text)
 

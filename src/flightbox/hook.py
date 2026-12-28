@@ -7,6 +7,8 @@ If recording fails, the next successful hook writes a visible `recorder_gap` eve
 
 from __future__ import annotations
 
+import dataclasses
+import hashlib
 import json
 import sys
 import uuid
@@ -17,8 +19,8 @@ from . import anchor, calls, config, filelock, gitinfo, hosts, install, ledger, 
 
 MAX_STDIN_BYTES = 32 * 1024 * 1024
 _MAX_PENDING = 200
-# calls: open tool calls. prompts: the current prompt of a session. covered: when it was first recorded.
-_STATE_TABLES = ("transcripts", "session_transcripts", "before_hashes", "calls", "prompts", "covered")
+# seen_input: hash of the latest input of a host without a prompt event. calls: open tool calls. prompts: the current prompt of a session. covered: when it was first recorded.
+_STATE_TABLES = ("transcripts", "session_transcripts", "before_hashes", "calls", "prompts", "covered", "seen_input")
 # Kinds whose text the preset `minimal` leaves out.
 _TEXT_KINDS = frozenset(
     {"user_prompt", "assistant_turn", "tool_pre", "tool_post", "tool_error", "permission_request", "user_answer"}
@@ -110,6 +112,8 @@ class _Recorder:
             self.meta["permission_mode"] = redact.clean_label(event.permission_mode, 40)
         if event.subagent_id:
             self.meta["agent_id"] = redact.clean_label(event.subagent_id, 100)
+        if event.parent_flight:
+            self.meta["parent_flight"] = event.parent_flight
         self.links: dict[str, str] = {}
 
     def set_prompt(self, state: dict[str, Any]) -> None:
@@ -164,12 +168,17 @@ class _Recorder:
                 gaps.append(("Git changes", "recorder_failed"))
             self.write("git_checkpoint", "system", {**found, "stage": stage}, gaps=gaps)
 
-    def replies(self, path: str, parser: transcripts.Parser) -> None:
-        """Record what the transcript holds since the last look: replies, reasoning, tokens, decisions."""
+    def replies(self, path: str, parser: transcripts.Parser) -> int:
+        """Record what the transcript holds since the last look: replies, reasoning, tokens, decisions.
+
+        Returns the number of assistant messages found.
+        """
         with _locked_state():
             state = _load_state()
             seen = state["transcripts"].pop(path, None) or {}
-            entries, offset = transcripts.read_new(path, int(seen.get("offset") or 0))
+            # A long log met for the first time: start near its end, where the new lines are.
+            start = int(seen.get("offset") or 0) if seen else max(0, _size(path) - transcripts.MAX_CHUNK_BYTES)
+            entries, offset = transcripts.read_new(path, start)
             found = transcripts.replies(entries, parser, self.cfg.get("enabled_at"))
             turns = [r for r in found if r.kind == "assistant_turn"]
             last_key = turns[-1].key if turns else seen.get("last_key")
@@ -200,6 +209,7 @@ class _Recorder:
                 self.reply(
                     reply, continued=reply is found[0] and bool(reply.key) and reply.key == seen.get("last_key"), **when
                 )
+        return len(turns)
 
     def reply(self, reply: transcripts.Reply, *, continued: bool, **meta: Any) -> None:
         gaps = []
@@ -262,7 +272,8 @@ class _Recorder:
         missing_hooks = install.missing_newer_events() if self.event.client == "claude-code" else []
         table, absent = hosts.coverage(self.event.client, missing_hooks)
         gaps = [(what, "not_provided") for what in absent]
-        if self.event.kind != "session_start" or self.event.payload.get("source") in ("resume", "compact"):
+        late = self.event.kind != "session_start" or self.event.payload.get("source") in ("resume", "compact")
+        if late and self.event.client != "antigravity":  # no session start there: the coverage row says so
             gaps.append(("earlier events of this session", "recording_off"))
         self.write("coverage", "system", {"coverage": table}, gaps=gaps)
 
@@ -289,8 +300,30 @@ def _remember_transcript(event: hosts.Event) -> None:
             state["session_transcripts"][event.flight_id] = event.transcript
             _save_state(state)
         elif not event.transcript and isinstance(known, str) and event.kind in ("session_end", "user_prompt"):
-            root = hosts.claude_root() if event.client == "claude-code" else hosts.copilot_root()
+            roots = {"claude-code": hosts.claude_root, "antigravity": hosts.antigravity_root}
+            root = roots.get(event.client, hosts.copilot_root)()
             event.transcript = transcripts.allowed_path(known, root)
+
+
+def _new_input(event: hosts.Event) -> bool:
+    """For a host without a prompt event: is the latest input one we have not recorded?"""
+    digest = hashlib.sha256(event.prompt.encode("utf-8", "replace")).hexdigest()[:32]
+    with _locked_state():
+        state = _load_state()
+        if state["seen_input"].get(event.flight_id) == digest:
+            return False
+        state["seen_input"].pop(event.flight_id, None)
+        state["seen_input"][event.flight_id] = digest
+        _save_state(state)
+    return True
+
+
+def _forget_input(flight: str) -> None:
+    """The turn is over, so the same text sent again is a new prompt."""
+    with _locked_state():
+        state = _load_state()
+        if state["seen_input"].pop(flight, None) is not None:
+            _save_state(state)
 
 
 def _tool_payload(event: hosts.Event) -> dict[str, Any]:
@@ -369,6 +402,8 @@ def _record_call(rec: _Recorder) -> None:
         }
     else:
         payload = _tool_payload(event)
+        if event.client == "antigravity" and kind != "tool_pre" and event.tool_output is None:
+            gaps.append(("tool result", "not_reported"))
         if call and call["asked"]:
             payload["permission"] = {
                 "outcome": "let through",
@@ -393,6 +428,8 @@ def _record_call(rec: _Recorder) -> None:
 def record(event: hosts.Event, parser: transcripts.Parser, cfg: dict[str, Any]) -> None:
     """Write everything one hook event tells us."""
     _flush_gap(cfg)
+    if event.client == "antigravity" and event.kind != "user_prompt" and event.prompt and _new_input(event):
+        record(dataclasses.replace(event, kind="user_prompt"), parser, cfg)
     rec = _Recorder(event, cfg)
     kind = event.kind
     if (event.transcript and kind != "subagent_stop") or kind in ("session_end", "user_prompt"):
@@ -406,6 +443,8 @@ def record(event: hosts.Event, parser: transcripts.Parser, cfg: dict[str, Any]) 
         rec.checkpoint(kind)
         return
     rec.coverage()
+    if kind == "model_call":
+        return
 
     if kind == "user_prompt":
         # What an interrupted turn left behind belongs to the prompt before this one.
@@ -422,7 +461,9 @@ def record(event: hosts.Event, parser: transcripts.Parser, cfg: dict[str, Any]) 
         _save_state(state)
 
     if kind == "user_prompt":
-        rec.write(kind, "user", {"prompt": event.prompt})
+        # Without a prompt event, where one prompt ends and the next begins is our reading.
+        boundary = "inferred" if event.client == "antigravity" else None
+        rec.write(kind, "user", {"prompt": event.prompt, "model": event.model}, prompt_boundary=boundary)
     elif kind in ("tool_pre", "tool_post", "tool_error", "permission_request", "permission_decision"):
         _record_call(rec)
     elif kind == "user_answer":
@@ -451,10 +492,11 @@ def record(event: hosts.Event, parser: transcripts.Parser, cfg: dict[str, Any]) 
         )
     else:
         gaps = []
-        if event.transcript:
-            rec.replies(event.transcript, parser)
-        elif kind == "turn_stop":
-            gaps.append(("replies, reasoning and tokens of this turn", "not_provided"))
+        found = rec.replies(event.transcript, parser) if event.transcript else 0
+        unread = event.client == "antigravity" and not found  # its log format is not documented
+        if kind == "turn_stop" and (unread or not event.transcript):
+            cause = "not_reported" if event.transcript else "not_provided"
+            gaps.append(("replies, reasoning and tokens of this turn", cause))
         rec.unfinished_calls(everything=kind == "session_end")
         payload = {"reason": event.reason, "error_type": event.error_type, "final_response": event.final_response}
         if kind == "session_end":
@@ -463,6 +505,10 @@ def record(event: hosts.Event, parser: transcripts.Parser, cfg: dict[str, Any]) 
         else:
             rec.write(kind, "system", {**payload, "status": "error" if event.failed else "done"}, gaps=gaps)
         rec.checkpoint(kind)
+        if event.client == "antigravity" and kind != "session_end":  # no session end to anchor at
+            anchor.write_anchor(cfg=cfg)
+            if event.idle:
+                _forget_input(event.flight_id)
 
 
 def _read_stdin() -> str:
@@ -490,7 +536,8 @@ def run_hook(args: list[str], stdin_text: str | None = None) -> int:
         event = host.parse(payload, hint)
         if event is not None:
             record(event, host.transcript, cfg)
-            if event.kind in ("session_start", "turn_stop", "session_end"):  # no tool call waits for these
+            # No tool call waits for these.
+            if event.kind in ("session_start", "turn_stop", "turn_error", "session_end"):
                 segments.pack_finished(limit=1)
     except Exception as exc:  # noqa: BLE001 - a recorder must not break the session it records
         config.log_error(f"hook:{name}:{kind}", exc)

@@ -67,6 +67,28 @@ def copilot_hook_entry(event: str, timeout: int) -> dict[str, Any]:
     }
 
 
+# Characters that cmd.exe takes literally without quotes.
+_CMD_SAFE = re.compile(r"[A-Za-z0-9_:\\/.~-]+")
+
+
+def antigravity_hook_entry(event: str, timeout: int) -> dict[str, Any]:
+    """One command string, run by `sh`, or by `cmd.exe` on Windows.
+
+    A tool call may be refused when its hook fails or prints something unexpected, so the command
+    always exits 0 and drops error output. On Windows, quoted commands have been reported to fail
+    in Antigravity, so none are used and paths that would need them are refused.
+    """
+    args = argv("hook", "antigravity", event)
+    if os.name != "nt":
+        command = f"{shlex.join(args)} 2>/dev/null || true"
+    else:
+        odd = [a for a in args if not _CMD_SAFE.fullmatch(a)]
+        if odd:
+            raise ValueError(f"Antigravity on Windows needs paths without spaces or symbols: {odd[0]}")
+        command = f"{' '.join(args)} 2>nul & exit /b 0"
+    return {"type": "command", "command": command, "timeout": timeout}
+
+
 def is_ours(hook: Any, client: str) -> bool:
     """True if `hook` starts FlightBox for `client`, from this or any earlier install folder."""
     if not isinstance(hook, dict):
@@ -90,6 +112,9 @@ def missing_files(*config_paths: str) -> list[str]:
     def check(hook: dict[str, Any]) -> None:
         if isinstance(hook.get("args"), list):
             words = [str(hook.get("command")), *map(str, hook["args"])]
+        elif "command" in hook:  # Antigravity
+            text = str(hook["command"])
+            words = text.split() if os.name == "nt" else shlex.split(text)
         elif os.name == "nt":
             words = [w.replace("''", "'") for w in re.findall(r"'((?:[^']|'')+)'", str(hook.get("powershell")))]
         else:
@@ -101,7 +126,7 @@ def missing_files(*config_paths: str) -> list[str]:
 
     def walk(node: Any) -> None:
         if isinstance(node, dict):
-            if is_ours(node, "claude") or is_ours(node, "copilot"):
+            if any(is_ours(node, c) for c in ("claude", "copilot", "antigravity")):
                 check(node)
             for value in node.values():
                 walk(value)
