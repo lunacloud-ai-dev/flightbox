@@ -97,6 +97,12 @@ class RecordingTests(AntigravityCase):
             answer = json.loads(self.event("PreToolUse", toolCall={"name": "run_command", "args": {}}))
         self.assertEqual(answer["decision"], "deny")
 
+    def test_fail_closed_denies_input_over_the_limit(self) -> None:
+        self.turn_on(fail_closed=True)
+        with mock.patch("flightbox.hook.MAX_STDIN_BYTES", 10):
+            answer = json.loads(self.event("PreToolUse", toolCall={"name": "run_command", "args": {}}))
+        self.assertEqual(answer["decision"], "deny")
+
 
 class InstallTests(Case):
     def config_file(self) -> Path:

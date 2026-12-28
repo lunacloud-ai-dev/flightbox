@@ -282,10 +282,11 @@ def allowed_path(raw: Any, root: str) -> str | None:
         return None
 
 
-def read_new(path: str, offset: int) -> tuple[list[dict[str, Any]], int]:
+def read_new(path: str, offset: int) -> tuple[list[dict[str, Any]], int, bool, bool]:
     """JSON objects on the whole lines after `offset`, and the offset to continue from.
 
     A last line still being written is left for next time. A line longer than the chunk is skipped.
+    The two flags say that a line was skipped, and that the file holds more than one chunk could take.
     """
     with open(path, "rb") as handle:
         size = handle.seek(0, os.SEEK_END)
@@ -293,9 +294,11 @@ def read_new(path: str, offset: int) -> tuple[list[dict[str, Any]], int]:
             offset = 0  # the file was replaced
         handle.seek(offset)
         chunk = handle.read(MAX_CHUNK_BYTES)
+    full = len(chunk) == MAX_CHUNK_BYTES
+    more = full and offset + len(chunk) < size
     end = chunk.rfind(b"\n") + 1
     if end == 0:
-        return [], offset + len(chunk) if len(chunk) == MAX_CHUNK_BYTES else offset
+        return [], offset + len(chunk) if full else offset, full, more
     entries = []
     for line in chunk[:end].split(b"\n"):
         try:
@@ -304,7 +307,7 @@ def read_new(path: str, offset: int) -> tuple[list[dict[str, Any]], int]:
             continue
         if isinstance(entry, dict):
             entries.append(entry)
-    return entries, offset + end
+    return entries, offset + end, False, more
 
 
 def _time(value: str | None) -> datetime | None:

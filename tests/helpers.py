@@ -28,6 +28,11 @@ def git(repo: Path, *args: str) -> str:
     return done.stdout
 
 
+def git_version() -> tuple[int, ...]:
+    out = subprocess.run(["git", "version"], capture_output=True, text=True, check=True).stdout
+    return tuple(int(n) for n in out.split()[2].split(".")[:2])
+
+
 def make_repo(path: Path) -> Path:
     path.mkdir()
     git(path, "init", "-q")

@@ -27,3 +27,14 @@ check bandit -r src scripts -ll -q || echo "::warning::bandit reported findings,
 if [ "${CI:-}" = "true" ]; then
   pip-audit -r .github/security/requirements-ci.txt --no-deps --disable-pip || echo "::warning::pip-audit reported findings"
 fi
+if [ "${CI:-}" = "true" ]; then
+  # Its own environment, so that its dependencies cannot change the tools above.
+  venv="$(mktemp -d)/semgrep"
+  {
+    python3 -m venv "$venv" &&
+      "$venv/bin/python" -m pip install --quiet --disable-pip-version-check --require-hashes \
+        -r .github/security/requirements-semgrep.txt &&
+      SEMGREP_SEND_METRICS=off "$venv/bin/semgrep" --config .github/semgrep/ --metrics=off \
+        --disable-version-check --error --quiet src scripts
+  } || echo "::warning::semgrep failed or reported findings, see above"
+fi
