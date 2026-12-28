@@ -14,7 +14,14 @@ _SHA_RE = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 _REF_RE = re.compile(r"refs/[^\x00-\x20\x7f~^:?*\[\\]{1,300}")
 _MAX_GIT_FILE = 8 * 1024 * 1024
 # The folder an agent has open is untrusted: its .git/config can name programs that git starts.
-_SAFE_GIT = ("--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + os.devnull)
+# `diff` refreshes the index even with --no-optional-locks. Writing it runs the `post-index-change` hook,
+# and hooks named in the config (Git 2.54 and later) do not care about core.hooksPath.
+_SAFE_GIT = (
+    "--no-optional-locks",
+    "-c", "core.fsmonitor=false",
+    "-c", "core.hooksPath=" + os.devnull,
+    "-c", "diff.autoRefreshIndex=false",
+)  # fmt: skip
 
 
 def _read_text(path: Path) -> str | None:

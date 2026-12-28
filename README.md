@@ -11,7 +11,7 @@
 
 The vault for your AI coding sessions. Like the event data recorder in a vehicle, FlightBox keeps what was done and what happened as a consequence, so you can understand the situation at hand. It is lightweight and tamper-evident, keeps its records on your own computer, and works with **Claude Code**, **Copilot CLI** and **VS Code**.
 
-> **Status:** alpha, first version (0.1.x). See [Limits](#limits) for what has been tested.
+> **Status:** alpha. See [Limits](#limits) for what has been tested, and the [latest release](https://github.com/lunacloud-ai-dev/flightbox/releases/latest) for the current version.
 
 ## Quick start
 
@@ -142,7 +142,7 @@ What is missing is recorded as a **gap**, with its cause where known, and shown 
 - Secrets are masked before anything is saved. Redaction finds known patterns and can miss some, so review an export before you share it.
 - The records are not encrypted, and neither are the zips or the search index. Use disk encryption, such as FileVault or BitLocker.
 - `proof-only` exports still show times, repository, branch, username and computer name.
-- Recorded prompts, file names and tool output are treated as untrusted data and are never run.
+- Recorded prompts, file names and tool output are treated as untrusted data and are never run. Commands that print them say so; with `--json` the note goes to standard error.
 - Session records can contain personal or confidential data. Check your organization's rules before you record or share.
 
 Details and tests: [private_docs/security.md](private_docs/security.md).

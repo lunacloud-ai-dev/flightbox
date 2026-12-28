@@ -81,7 +81,8 @@ def copy_app(app: Path) -> None:
 
 def run_flightbox(folder: Path, *args: str) -> int:
     sys.stdout.flush()  # keep the order when the output goes to a file
-    return subprocess.run([python_exe(), "-I", str(folder / RUNNER), *args], check=False).returncode
+    # No timeout: the command asks the user questions and waits for the answers.
+    return subprocess.run([python_exe(), "-I", str(folder / RUNNER), *args], check=False).returncode  # nosemgrep
 
 
 def wrapper_path(name: str = COMMAND) -> Path:

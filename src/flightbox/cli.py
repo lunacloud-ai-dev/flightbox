@@ -57,7 +57,9 @@ def _err(line: str) -> None:
     print(display.text(line), file=sys.stderr)
 
 
-def _out_json(obj: Any) -> None:
+def _out_json(obj: Any, *, recorded: bool = False) -> None:
+    if recorded:  # on stderr, so that stdout stays the same JSON
+        _err(display.UNTRUSTED_NOTE)
     print(json.dumps(obj, indent=2, sort_keys=True))
 
 
@@ -368,7 +370,7 @@ def _cmd_flights(args: argparse.Namespace) -> int:
 def _cmd_timeline(args: argparse.Namespace) -> int:
     events = ledger.flight_timeline(_flight(args.flight), kind=args.kind)
     if args.json:
-        _out_json(events)
+        _out_json(events, recorded=True)
         return 0
     if not events:
         _say("No events.")
@@ -391,7 +393,7 @@ def _cmd_trace(args: argparse.Namespace) -> int:
         fid = _flight(args.flight)
     lines = story.tell(ledger.flight_timeline(fid), around)
     if args.json:
-        _out_json([{"depth": n.depth, "seq": n.seq, "text": n.text} for n in lines])
+        _out_json([{"depth": n.depth, "seq": n.seq, "text": n.text} for n in lines], recorded=True)
         return 0
     _say(display.UNTRUSTED_NOTE)
     for line in lines:
@@ -406,7 +408,7 @@ def _cmd_show(args: argparse.Namespace) -> int:
         raise ValueError(f"no event {args.event!r}")
     if not args.json:
         _say(display.UNTRUSTED_NOTE)
-    _out_json(rec)
+    _out_json(rec, recorded=args.json)
     return 0
 
 
@@ -414,7 +416,7 @@ def _cmd_search(args: argparse.Namespace) -> int:
     fid = _flight(args.flight) if args.flight else None
     rows = ledger.search_events(args.query, flight_id=fid, kind=args.kind, days=args.days, limit=args.limit)
     if args.json:
-        _out_json(rows)
+        _out_json(rows, recorded=True)
         return 0
     if not rows:
         _say("No matching events.")
@@ -429,11 +431,12 @@ def _cmd_files(args: argparse.Namespace) -> int:
     fid = _flight(args.flight) if args.flight else None
     rows = ledger.query_files(flight_id=fid, path_substr=args.path, days=args.days)
     if args.json:
-        _out_json(rows)
+        _out_json(rows, recorded=True)
         return 0
     if not rows:
         _say("No file hashes recorded.")
         return 0
+    _say(display.UNTRUSTED_NOTE)
     for r in rows:
         before, after = (_cell(r[k] or "-")[:12] for k in ("before_sha256", "after_sha256"))
         _say(

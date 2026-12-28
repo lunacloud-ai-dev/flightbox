@@ -1,0 +1,57 @@
+# Local Semgrep rules for shipped Python (src/, scripts/). Advisory: run by scripts/check.sh in CI.
+# Run with --config .github/semgrep/ and --metrics=off. Never use --config auto: it fetches rules at run time.
+# The first four come from PromptSuite; the rest are FlightBox's own rules.
+rules:
+  - id: flightbox.shell-true
+    languages: [python]
+    severity: ERROR
+    message: "subprocess with shell=True: pass an argument list instead"
+    pattern: subprocess.$F(..., shell=True, ...)
+  - id: flightbox.dynamic-exec
+    languages: [python]
+    severity: ERROR
+    message: "eval/exec runs dynamic code"
+    pattern-either:
+      - pattern: eval(...)
+      - pattern: exec(...)
+  - id: flightbox.unsafe-deserialize
+    languages: [python]
+    severity: ERROR
+    message: "pickle/marshal can run code on load"
+    pattern-either:
+      - pattern: pickle.load(...)
+      - pattern: pickle.loads(...)
+      - pattern: marshal.load(...)
+      - pattern: marshal.loads(...)
+  - id: flightbox.os-shell
+    languages: [python]
+    severity: ERROR
+    message: "os.system/os.popen start a shell"
+    pattern-either:
+      - pattern: os.system(...)
+      - pattern: os.popen(...)
+  - id: flightbox.program-by-name
+    languages: [python]
+    severity: ERROR
+    message: "A program named without a path can come from the project folder: use programs.find"
+    patterns:
+      - pattern-either:
+          - pattern: subprocess.$F(["$NAME", ...], ...)
+          - pattern: shutil.which(...)
+  - id: flightbox.subprocess-no-timeout
+    languages: [python]
+    severity: WARNING
+    message: "A program without a timeout can hang a hook"
+    patterns:
+      - pattern-either:
+          - pattern: subprocess.run(...)
+          - pattern: subprocess.check_output(...)
+      - pattern-not: subprocess.run(..., timeout=$T, ...)
+      - pattern-not: subprocess.check_output(..., timeout=$T, ...)
+  - id: flightbox.zip-extract
+    languages: [python]
+    severity: ERROR
+    message: "Read members with size limits instead of extracting an archive to disk"
+    pattern-either:
+      - pattern: $Z.extractall(...)
+      - pattern: $Z.extract(...)

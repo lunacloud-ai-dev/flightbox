@@ -8,6 +8,7 @@ If recording fails, the next successful hook writes a visible `recorder_gap` eve
 from __future__ import annotations
 
 import json
+import re
 import sys
 import uuid
 from collections.abc import Iterable
@@ -23,6 +24,8 @@ _STATE_TABLES = ("transcripts", "session_transcripts", "before_hashes", "calls",
 _TEXT_KINDS = frozenset(
     {"user_prompt", "assistant_turn", "tool_pre", "tool_post", "tool_error", "permission_request", "user_answer"}
 )
+# Quotes inside a JSON string are escaped, so this matches a key and not recorded text.
+_EVENT_NAME = re.compile(r'"hook_event_name"\s*:\s*"([A-Za-z]{1,40})"')
 _FAIL_CLOSED = "FlightBox could not record this action and fail-closed is on. Run `luna-app-flightbox doctor`."
 
 
@@ -164,12 +167,15 @@ class _Recorder:
                 gaps.append(("Git changes", "recorder_failed"))
             self.write("git_checkpoint", "system", {**found, "stage": stage}, gaps=gaps)
 
-    def replies(self, path: str, parser: transcripts.Parser) -> None:
-        """Record what the transcript holds since the last look: replies, reasoning, tokens, decisions."""
+    def replies(self, path: str, parser: transcripts.Parser, *, last: bool = False) -> list[tuple[str, str]]:
+        """Record what the transcript holds since the last look: replies, reasoning, tokens, decisions.
+
+        Returns the gaps: what will never be read. `last` says that no later look follows.
+        """
         with _locked_state():
             state = _load_state()
             seen = state["transcripts"].pop(path, None) or {}
-            entries, offset = transcripts.read_new(path, int(seen.get("offset") or 0))
+            entries, offset, skipped, more = transcripts.read_new(path, int(seen.get("offset") or 0))
             found = transcripts.replies(entries, parser, self.cfg.get("enabled_at"))
             turns = [r for r in found if r.kind == "assistant_turn"]
             last_key = turns[-1].key if turns else seen.get("last_key")
@@ -200,6 +206,7 @@ class _Recorder:
                 self.reply(
                     reply, continued=reply is found[0] and bool(reply.key) and reply.key == seen.get("last_key"), **when
                 )
+        return [("part of the transcript", "cut_at_limit")] if skipped or (last and more) else []
 
     def reply(self, reply: transcripts.Reply, *, continued: bool, **meta: Any) -> None:
         gaps = []
@@ -407,6 +414,7 @@ def record(event: hosts.Event, parser: transcripts.Parser, cfg: dict[str, Any]) 
         return
     rec.coverage()
 
+    lost: list[tuple[str, str]] = []
     if kind == "user_prompt":
         # What an interrupted turn left behind belongs to the prompt before this one.
         with _locked_state():
@@ -414,7 +422,7 @@ def record(event: hosts.Event, parser: transcripts.Parser, cfg: dict[str, Any]) 
         if before and before != event.prompt_id:
             rec.meta["prompt_id"], rec.links["prompt"] = before, "inferred"
             if event.transcript:
-                rec.replies(event.transcript, parser)
+                lost = rec.replies(event.transcript, parser)
             rec.unfinished_calls(everything=False)
     with _locked_state():
         state = _load_state()
@@ -422,7 +430,7 @@ def record(event: hosts.Event, parser: transcripts.Parser, cfg: dict[str, Any]) 
         _save_state(state)
 
     if kind == "user_prompt":
-        rec.write(kind, "user", {"prompt": event.prompt})
+        rec.write(kind, "user", {"prompt": event.prompt}, gaps=lost)
     elif kind in ("tool_pre", "tool_post", "tool_error", "permission_request", "permission_decision"):
         _record_call(rec)
     elif kind == "user_answer":
@@ -439,7 +447,7 @@ def record(event: hosts.Event, parser: transcripts.Parser, cfg: dict[str, Any]) 
         rec.write(kind, "system", {"source": event.payload.get("source"), "file_path": event.payload.get("file_path")})
     elif kind in ("subagent_start", "subagent_stop"):
         if kind == "subagent_stop" and event.transcript:
-            rec.replies(event.transcript, parser)
+            lost = rec.replies(event.transcript, parser)
         rec.write(
             kind,
             "assistant",
@@ -448,28 +456,26 @@ def record(event: hosts.Event, parser: transcripts.Parser, cfg: dict[str, Any]) 
                 "subagent_type": event.subagent_type,
                 "final_response": event.final_response,
             },
+            gaps=lost,
         )
     else:
         gaps = []
         if event.transcript:
-            rec.replies(event.transcript, parser)
+            gaps += rec.replies(event.transcript, parser, last=kind == "session_end")
         elif kind == "turn_stop":
             gaps.append(("replies, reasoning and tokens of this turn", "not_provided"))
         rec.unfinished_calls(everything=kind == "session_end")
         payload = {"reason": event.reason, "error_type": event.error_type, "final_response": event.final_response}
         if kind == "session_end":
-            rec.write(kind, "system", {**payload, "status": "closed"})
+            rec.write(kind, "system", {**payload, "status": "closed"}, gaps=gaps)
             anchor.write_anchor(cfg=cfg)
         else:
             rec.write(kind, "system", {**payload, "status": "error" if event.failed else "done"}, gaps=gaps)
         rec.checkpoint(kind)
 
 
-def _read_stdin() -> str:
-    raw = sys.stdin.buffer.read(MAX_STDIN_BYTES + 1)
-    if len(raw) > MAX_STDIN_BYTES:
-        raise ValueError(f"hook payload is larger than {MAX_STDIN_BYTES} bytes")
-    return raw.decode("utf-8", "replace")
+def _read_stdin() -> bytes:
+    return sys.stdin.buffer.read(MAX_STDIN_BYTES + 1)  # one byte more shows that it is too large
 
 
 def run_hook(args: list[str], stdin_text: str | None = None) -> int:
@@ -483,7 +489,14 @@ def run_hook(args: list[str], stdin_text: str | None = None) -> int:
         cfg = config.load_config()
         if host is None or config.env_bypass() or not cfg["enabled"]:
             return 0
-        payload = json.loads(_read_stdin() if stdin_text is None else stdin_text)
+        raw = _read_stdin() if stdin_text is None else stdin_text.encode("utf-8", "replace")
+        text = raw.decode("utf-8", "replace")
+        # Claude Code names the event only in the payload. `fail-closed` needs it even if the rest cannot be read.
+        if not kind and (named := _EVENT_NAME.search(text)):
+            kind = hosts.KINDS.get(named[1].lower(), "")
+        if len(raw) > MAX_STDIN_BYTES:
+            raise ValueError(f"hook payload is larger than {MAX_STDIN_BYTES} bytes")
+        payload = json.loads(text)
         if not isinstance(payload, dict):
             raise ValueError("hook payload is not a JSON object")
         kind = kind or hosts.KINDS.get(str(payload.get("hook_event_name") or "").lower(), "")
