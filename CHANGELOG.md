@@ -4,6 +4,8 @@ Versions follow [Semantic Versioning](https://semver.org/). Releases are tagged 
 
 ## Unreleased
 
+- Security policy (`SECURITY.md`): report vulnerabilities privately.
+- Pull requests that change Python get a CodePicture diagram.
 - Security: on Git 2.54 and later, a hook named in a repository's `.git/config` could run when FlightBox took a Git
   checkpoint there. FlightBox no longer lets `git diff` rewrite the index, so no hook is started.
 - With `fail-closed` on, Claude Code actions whose hook input is over 32 MB, or is not valid JSON, are now blocked.
