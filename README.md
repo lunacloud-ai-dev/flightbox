@@ -7,7 +7,7 @@
 [![Platforms: Linux | macOS | Windows](https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows-lightgrey)](.github/workflows/)
 [![Dependencies: none](https://img.shields.io/badge/dependencies-none-brightgreen)](pyproject.toml)
 
-[Project website](https://lunacloud-ai-dev.github.io/flightbox/) · [Changelog](CHANGELOG.md) · [Security](private_docs/security.md)
+[Project website](https://lunacloud-ai-dev.github.io/flightbox/) · [Changelog](CHANGELOG.md)
 
 The vault for your AI coding sessions. Like the event data recorder in a vehicle, FlightBox keeps what was done and what happened as a consequence, so you can understand the situation at hand. It is lightweight and tamper-evident, keeps its records on your own computer, and works with **Claude Code**, **Copilot CLI** and **VS Code**.
 
@@ -15,13 +15,15 @@ The vault for your AI coding sessions. Like the event data recorder in a vehicle
 
 ## Quick start
 
-Download `flightbox-<version>.zip` from the [latest release](https://github.com/lunacloud-ai-dev/flightbox/releases/latest) and unpack it. While the repository is private, you need access to it. Then, in the unpacked folder:
+Download `flightbox-<version>.zip` from the [latest release](https://github.com/lunacloud-ai-dev/flightbox/releases/latest) and unpack it. Then, in the unpacked folder:
 
 ```sh
 python3 install.py                     # copies FlightBox, adds the hooks, asks about signing
 luna-app-flightbox on                  # recording is off until now
 luna-app-flightbox status
 ```
+
+On Linux and macOS, if the shell cannot find `luna-app-flightbox`, add `~/.local/bin` to your `PATH`.
 
 Restart Claude Code, Copilot CLI or VS Code, work as usual, then:
 
@@ -52,7 +54,7 @@ python3 install.py --uninstall --purge    # also delete every record
 - **Upgrade:** download and unpack the newer zip, then run its `install.py`. Your records and settings stay, and so does recording if it was on.
 - **From 0.1.x:** the command was called `flightbox`. The installer replaces it with `luna-app-flightbox` on Linux and macOS. On Windows, replace the line in your PowerShell profile with the new one it prints.
 - **Check the download:** the SHA-256 of the zip is in the release notes. Compare it with `sha256sum` (Linux), `shasum -a 256` (macOS) or `Get-FileHash` (PowerShell).
-- **From a clone:** run `python3 scripts/install.py` with the same options, and again after `git pull` to upgrade. `luna-app-flightbox --version` then shows `0.0.0+source`.
+- **From a clone:** run `git clone https://github.com/lunacloud-ai-dev/flightbox.git`, then in that folder `python3 scripts/install.py` with the same options, and again after `git pull` to upgrade. `luna-app-flightbox --version` then shows `0.0.0+source`.
 
 ### Google Antigravity (experimental)
 
@@ -161,8 +163,6 @@ What is missing is recorded as a **gap**, with its cause where known, and shown 
 - Recorded prompts, file names and tool output are treated as untrusted data and are never run. Commands that print them say so; with `--json` the note goes to standard error.
 - Session records can contain personal or confidential data. Check your organization's rules before you record or share.
 
-Details and tests: [private_docs/security.md](private_docs/security.md).
-
 ## Limits
 
 - Copilot CLI and VS Code are tested with sample data, not with the real apps. In Claude Code, only the session start, prompt and session end hooks have run in the real app.
@@ -173,7 +173,7 @@ Details and tests: [private_docs/security.md](private_docs/security.md).
 
 ## Roadmap
 
-- **Next version:** Google Antigravity. Experimental until it has run on a real install.
+- **Google Antigravity:** included as experimental and opt-in, until it has run on a real install.
 
 ## Repository layout
 
@@ -182,7 +182,6 @@ Details and tests: [private_docs/security.md](private_docs/security.md).
 | `src/`, `tests/` | Code and tests |
 | `scripts/` | `install.py` (install, upgrade, uninstall), `check.sh` (tests and linters), `build_release.py` (release zip) |
 | `docs/` | The project website |
-| `private_docs/` | Decision records and security notes; not on the website |
 
 ## Development
 
