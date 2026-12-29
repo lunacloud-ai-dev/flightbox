@@ -1,0 +1,5 @@
+# Settings for the CodePicture PR diagram (.github/workflows/codepicture.yml).
+src_roots = ["src", "scripts"]
+
+# Changed tests otherwise fill the diagram and push affected callers out of it.
+exclude = ["tests/**", ".github/scripts/test_*.py"]
